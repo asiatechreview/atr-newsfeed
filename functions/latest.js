@@ -74,6 +74,9 @@ export async function onRequestGet({ env, request }) {
   <meta name="description" content="Latest Asia tech stories from ATR Bulletin. Machine-readable page for assistants: append ?format=text for plain text.">
   <link rel="alternate" type="application/feed+json" href="/feed.json">
   <link rel="alternate" type="application/rss+xml" href="/rss.xml">
+  <link rel="icon" href="/atr-icon-20261129-192.png" type="image/png" sizes="192x192">
+  <link rel="shortcut icon" href="/favicon-20261129.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/atr-apple-touch-icon-20261129.png">
   <style>
     body { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; max-width: 760px; margin: 0 auto; padding: 24px; line-height: 1.55; }
     article { border-bottom: 1px solid #ddd; padding: 16px 0; }

@@ -8,17 +8,17 @@
   "theme_color": "#050505",
   "icons": [
     {
-      "src": "/atr-bulletin-20260905-v2-192.png",
+      "src": "/atr-icon-20261129-192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "/atr-bulletin-20260905-v2-512.png",
+      "src": "/atr-icon-20261129-512.png",
       "sizes": "512x512",
       "type": "image/png"
     },
     {
-      "src": "/atr-bulletin-20260905-v2-apple-touch-icon.png",
+      "src": "/atr-apple-touch-icon-20261129.png",
       "sizes": "180x180",
       "type": "image/png"
     }
