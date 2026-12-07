@@ -727,7 +727,7 @@ async function generateHeadline(env, blurb) {
 async function ingestItem(env, request, { blurb, url, label, headline, postedBy, country }) {
   const origin = new URL(request.url).origin;
   const category = await inferCategory(env, headline, blurb) || undefined;
-  const resolvedCountry = country || classifyCountry(headline, blurb).country || undefined;
+  const resolvedCountry = country || undefined;
   const ingestBody = {
     blurb,
     sourceName: label,
@@ -856,23 +856,9 @@ async function processPost(env, request, chatId, url, blurb, label, replyTo = nu
     return;
   }
 
-  // Country/region: never guess silently. If the classifier is not confident,
-  // pause and ask the group for the tag, then resume with it.
-  let country = countryOverride;
-  if (!country) {
-    const inferred = classifyCountry(headline, blurb);
-    if (inferred.fallback || !inferred.country) {
-      await savePendingCountry(env, chatId, url, blurb, hostOf(url), label, headline);
-      await sendGroupMessage(
-        env,
-        chatId,
-        "Which country or region is this story about? Reply with the tag (e.g. China, India, Southeast Asia).",
-        replyTo
-      );
-      return;
-    }
-    country = inferred.country;
-  }
+  // Country tagging is disabled for now (Sai, Dec 2026): no auto-tag and no
+  // prompt, so posting is never interrupted. An explicit override still works.
+  const country = countryOverride || "";
 
   const linkKey = await linkKeyFor(url);
   const deepLink = linkKey
