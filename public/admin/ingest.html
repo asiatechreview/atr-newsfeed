@@ -70,6 +70,13 @@
     .matches li { padding: 11px 13px; border: 1px solid #e3d8ca; border-radius: 8px; background: #fffdf9; }
     .matches a { color: #7B2D26; text-decoration: none; font-weight: 600; }
     .matches span { display: block; margin-top: 3px; font-size: 13px; color: #57534e; }
+    .gather { margin-top: 40px; border-top: 1px solid #e3d8ca; padding-top: 24px; }
+    .gather h2 { margin: 0 0 6px; font-size: 18px; line-height: 1.2; }
+    .gather-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .gather-days { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .gather-days[hidden] { display: none; }
+    .day-btn { background: #fffdf9; color: #1c1917; border: 1px solid #d6cbbd; padding: 9px 14px; border-radius: 8px; font: 600 14px/1 inherit; cursor: pointer; }
+    .day-btn:hover { background: #f3e7da; }
   </style>
 </head>
 <body>
@@ -86,6 +93,17 @@
     </form>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
+
+    <section class="gather" id="gather">
+      <h2>Daily Gather</h2>
+      <p class="hint">Writes links to the Google Doc — same as the /gather command in Rapid Transit. Nothing goes to Telegram.</p>
+      <div class="gather-actions">
+        <button id="gather-today" type="button">Gather today</button>
+        <button id="gather-more" type="button" class="ghost" aria-expanded="false">Gather another day ▾</button>
+      </div>
+      <div id="gather-days" class="gather-days" hidden></div>
+      <div id="gather-status" class="status" role="status" aria-live="polite"></div>
+    </section>
   </main>
 
   <script>
@@ -93,6 +111,77 @@
     var statusEl = document.getElementById("status");
     var submitBtn = document.getElementById("submit");
     var textBox = document.getElementById("text");
+    var gatherToday = document.getElementById("gather-today");
+    var gatherMore = document.getElementById("gather-more");
+    var gatherDays = document.getElementById("gather-days");
+    var gatherStatus = document.getElementById("gather-status");
+
+    function setGatherStatus(html, cls) {
+      gatherStatus.className = "status" + (cls ? " " + cls : "");
+      gatherStatus.innerHTML = html;
+    }
+
+    function istKeyFor(daysAgo) {
+      var d = new Date(Date.now() + (5 * 60 + 30) * 60000);
+      d.setUTCDate(d.getUTCDate() - daysAgo);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function dayLabel(key) {
+      var d = new Date(key + "T00:00:00Z");
+      return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    }
+
+    function runGatherRequest(dateKey) {
+      gatherToday.disabled = true;
+      gatherMore.disabled = true;
+      setGatherStatus("Gathering " + escapeHtml(dateKey) + "…", "");
+      fetch("/api/gather", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ date: dateKey })
+      })
+        .then(function (res) {
+          return res.json().then(function (data) { return { status: res.status, data: data }; });
+        })
+        .then(function (result) {
+          var data = result.data || {};
+          if (result.status === 200 && data.ok) {
+            var parts = ["Gathered " + data.date + ": " + data.items + " items"];
+            if (data.links_read_back != null) parts.push(data.links_read_back + " source links written");
+            setGatherStatus("✅ " + escapeHtml(parts.join(" | ")), "ok");
+          } else {
+            setGatherStatus("✗ " + escapeHtml(data.error || "Gather failed."), "err");
+          }
+        })
+        .catch(function (err) {
+          setGatherStatus("✗ " + escapeHtml(err && err.message ? err.message : "Network error."), "err");
+        })
+        .then(function () {
+          gatherToday.disabled = false;
+          gatherMore.disabled = false;
+        });
+    }
+
+    for (var g = 0; g < 4; g++) {
+      (function (daysAgo) {
+        var key = istKeyFor(daysAgo);
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "day-btn";
+        btn.textContent = dayLabel(key);
+        btn.addEventListener("click", function () { runGatherRequest(key); });
+        gatherDays.appendChild(btn);
+      })(g + 1);
+    }
+
+    gatherToday.addEventListener("click", function () { runGatherRequest("today"); });
+    gatherMore.addEventListener("click", function () {
+      var isHidden = gatherDays.hidden;
+      gatherDays.hidden = !isHidden;
+      gatherMore.setAttribute("aria-expanded", isHidden ? "true" : "false");
+    });
 
     function setStatus(html, cls) {
       statusEl.className = "status" + (cls ? " " + cls : "");
@@ -119,6 +208,8 @@
           setStatus('You are logged out. <a href="/admin">Sign in at /admin</a> and come back.', "err");
           textBox.disabled = true;
           submitBtn.disabled = true;
+          gatherToday.disabled = true;
+          gatherMore.disabled = true;
         }
       })
       .catch(function () {});

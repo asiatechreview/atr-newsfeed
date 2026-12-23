@@ -16,6 +16,7 @@ const DASHBOARD_PATHS = new Set([
   "/admin/ingest.html",
   "/admin.html",
   "/api/ingest",
+  "/api/gather",
   "/admin.css",
   "/admin.js",
   "/api/dashboard",
