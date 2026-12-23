@@ -29,26 +29,26 @@
     h1 { margin: 0 0 6px; font-size: 28px; line-height: 1.15; }
     .sub { margin: 0 0 28px; color: #57534e; font-size: 15px; }
     form { display: grid; gap: 16px; }
-    label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: #44403c; }
-    input, textarea {
+    textarea {
       width: 100%;
-      padding: 12px 13px;
+      min-height: 220px;
+      padding: 14px 15px;
       border: 1px solid #d6cbbd;
       border-radius: 8px;
       background: #fffdf9;
       color: inherit;
       font: inherit;
       font-size: 15px;
+      line-height: 1.5;
+      resize: vertical;
     }
-    textarea { min-height: 140px; resize: vertical; }
-    input:focus, textarea:focus {
+    textarea:focus {
       outline: 2px solid #7B2D26;
       outline-offset: 1px;
       border-color: #7B2D26;
     }
     button {
       justify-self: start;
-      margin-top: 4px;
       padding: 12px 22px;
       border: 0;
       border-radius: 8px;
@@ -60,6 +60,7 @@
     button:hover { background: #63241e; }
     button:disabled { opacity: 0.55; cursor: default; }
     button.ghost { background: transparent; color: #7B2D26; border: 1px solid #7B2D26; }
+    .hint { margin: 0; color: #78716c; font-size: 13px; }
     .status { margin-top: 22px; font-size: 15px; }
     .status:empty { display: none; }
     .status.ok { color: #14532d; }
@@ -75,18 +76,12 @@
   <main>
     <p class="eyebrow">Asia Tech Review · Bulletin</p>
     <h1>Post to the Bulletin</h1>
-    <p class="sub">Paste a title, blurb and source URL. Publishes straight to the site — nothing goes to Telegram.</p>
+    <p class="sub">Paste the headline, blurb and URL. Publishes straight to the site — nothing goes to Telegram.</p>
 
     <form id="ingest-form">
-      <label for="title">Title
-        <input id="title" name="title" type="text" maxlength="160" autocomplete="off" required>
-      </label>
-      <label for="blurb">Blurb
-        <textarea id="blurb" name="blurb" required></textarea>
-      </label>
-      <label for="url">URL
-        <input id="url" name="url" type="url" inputmode="url" placeholder="https://" autocomplete="off" required>
-      </label>
+      <textarea id="text" name="text" required spellcheck="true"
+        placeholder="Headline goes here&#10;&#10;Blurb goes here.&#10;&#10;https://example.com/story"></textarea>
+      <p class="hint">Headline on the first line, then a blank line, the blurb, and the URL. No headline? Leave it out and one will be written for you.</p>
       <button id="submit" type="submit">Post to Bulletin</button>
     </form>
 
@@ -97,15 +92,19 @@
     var form = document.getElementById("ingest-form");
     var statusEl = document.getElementById("status");
     var submitBtn = document.getElementById("submit");
-    var fields = {
-      title: document.getElementById("title"),
-      blurb: document.getElementById("blurb"),
-      url: document.getElementById("url")
-    };
+    var textBox = document.getElementById("text");
 
     function setStatus(html, cls) {
       statusEl.className = "status" + (cls ? " " + cls : "");
       statusEl.innerHTML = html;
+    }
+
+    function escapeHtml(value) {
+      return String(value == null ? "" : value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
 
     function itemLink(item) {
@@ -118,19 +117,11 @@
       .then(function (me) {
         if (!me || !me.username) {
           setStatus('You are logged out. <a href="/admin">Sign in at /admin</a> and come back.', "err");
-          Array.prototype.forEach.call(form.elements, function (el) { el.disabled = true; });
+          textBox.disabled = true;
+          submitBtn.disabled = true;
         }
       })
       .catch(function () {});
-
-    function payload(force) {
-      return JSON.stringify({
-        title: fields.title.value.trim(),
-        blurb: fields.blurb.value.trim(),
-        url: fields.url.value.trim(),
-        force: Boolean(force)
-      });
-    }
 
     function post(force) {
       submitBtn.disabled = true;
@@ -140,7 +131,7 @@
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
-        body: payload(force)
+        body: JSON.stringify({ text: textBox.value.trim(), force: Boolean(force) })
       })
         .then(function (res) {
           return res.json().then(function (data) { return { status: res.status, data: data }; });
@@ -164,7 +155,7 @@
               return '<li><a href="' + href + '" target="_blank" rel="noopener">' + escapeHtml(m.headline) + '</a><span>' + escapeHtml(m.source_name) + ", " + age + "</span></li>";
             }).join("");
             setStatus(
-              "⚠️ Possible duplicate story<ul class="matches">" + list + "</ul>" +
+              "⚠️ Possible duplicate story<ul class=\"matches\">" + list + "</ul>" +
               '<button type="button" class="ghost" id="force-btn" style="margin-top:14px">Post anyway</button>',
               "err"
             );
@@ -181,14 +172,6 @@
           submitBtn.disabled = false;
           submitBtn.textContent = "Post to Bulletin";
         });
-    }
-
-    function escapeHtml(value) {
-      return String(value == null ? "" : value)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
     }
 
     form.addEventListener("submit", function (event) {

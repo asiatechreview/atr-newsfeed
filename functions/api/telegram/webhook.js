@@ -524,7 +524,7 @@ export function suppliedHeadlineLooksUsable(value) {
   return Boolean(headline && headline.length <= 120 && !/[\r\n\t]/.test(headline) && !/https?:\/\/|www\./i.test(headline));
 }
 
-function parseRapidTransitPost(text, urlMatch) {
+export function parseRapidTransitPost(text, urlMatch) {
   const url = urlMatch[0].replace(/[),.;!?]+$/, "");
   const rawText = String(text || "").replace(urlMatch[0], "").trim();
   const blocks = rawText

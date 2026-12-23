@@ -6,14 +6,16 @@ import {
   generateHeadline,
   hostOf,
   ingestItem,
+  parseRapidTransitPost,
   probableStoryMatches,
   resolveLabel,
   suppliedHeadlineLooksUsable
 } from "./telegram/webhook.js";
 
-// Admin web ingest: the same publish pipeline as the Rapid Transit Telegram
-// bot (headline, outlet label, duplicate advisory, category, dedupe and
-// operational logging all live in /api/items), but without any group message.
+// Admin web ingest: one pasted block, parsed with the same parser the
+// Rapid Transit Telegram bot uses (headline / blurb / URL). Publishing runs
+// the same pipeline (outlet label, duplicate advisory, category, dedupe and
+// operational logging via /api/items) but sends nothing to Telegram.
 // Auth: admin session cookie or FEED_INGEST_TOKEN bearer.
 
 function json(payload, status = 200) {
@@ -37,14 +39,23 @@ export async function onRequestPost({ env, request }) {
     return json({ error: "Invalid JSON" }, 400);
   }
 
-  const url = String(body.url || "").trim();
-  const blurb = String(body.blurb || "").replace(/\s+/g, " ").trim();
-  const title = cleanHeadlineOutput(body.title || body.headline || "");
+  const text = String(body.text || "").trim();
+  if (!text) return json({ error: "Paste the headline, blurb and URL." }, 400);
+
+  const urlMatch = text.match(/https?:\/\/[^\s]+/);
+  if (!urlMatch) return json({ error: "No URL found in the pasted text." }, 400);
+
+  const parsed = parseRapidTransitPost(text, urlMatch);
+  const url = parsed.url;
+  const blurb = String(parsed.blurb || "").replace(/\s+/g, " ").trim();
+  const title = cleanHeadlineOutput(parsed.suppliedHeadline || "");
   const force = body.force === true;
 
-  if (!blurb) return json({ error: "A blurb is required." }, 400);
   if (!/^https?:\/\//i.test(url)) {
     return json({ error: "The URL must start with http:// or https://" }, 400);
+  }
+  if (!blurb) {
+    return json({ error: "Couldn't find a blurb in the pasted text." }, 400);
   }
   if (title && !suppliedHeadlineLooksUsable(title)) {
     return json({ error: "That title doesn't look usable." }, 400);
@@ -55,7 +66,7 @@ export async function onRequestPost({ env, request }) {
     headline = await generateHeadline(env, blurb);
   }
   if (!headline) {
-    return json({ error: "Couldn't generate a title — enter one manually." }, 422);
+    return json({ error: "Couldn't generate a title — add one above the blurb." }, 422);
   }
 
   if (!force) {
