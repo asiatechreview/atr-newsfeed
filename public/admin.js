@@ -1047,6 +1047,7 @@ async function loadSources() {
 
 const POSTER_LABELS = {
   telegram_rapid_transit: "Rapid Transit",
+  admin_ingest: "Admin ingest",
   telegram_backup_bot: "Backup bot",
   daily_news_automation: "Daily News Automation",
   "": "Not recorded"

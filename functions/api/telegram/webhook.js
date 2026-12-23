@@ -77,7 +77,7 @@ const OUTLET_MAP = {
 const RAPID_SEARCH_FIRST_PAGE = 10;
 const RAPID_SEARCH_MORE_PAGE = 5;
 
-function hostOf(url) {
+export function hostOf(url) {
   try {
     return new URL(url).hostname.replace(/^www\./, "").toLowerCase();
   } catch {
@@ -85,7 +85,7 @@ function hostOf(url) {
   }
 }
 
-function fallbackLabel(host) {
+export function fallbackLabel(host) {
   const parts = host.split(".");
   if (parts.length >= 2) {
     const root = parts[parts.length - 2];
@@ -166,14 +166,14 @@ async function saveLabel(env, domain, label) {
   ).bind(domain, label).run();
 }
 
-async function resolveLabel(env, domain) {
+export async function resolveLabel(env, domain) {
   if (OUTLET_MAP[domain]) return OUTLET_MAP[domain];
   const saved = await savedLabel(env, domain);
   if (saved) return saved;
   return null; // Unmapped: caller should ask the group.
 }
 
-function cleanLabelInput(value) {
+export function cleanLabelInput(value) {
   return String(value || "")
     .trim()
     .replace(/^["'[\]]+|["'[\]]+$/g, "")
@@ -377,7 +377,7 @@ async function handleSearchMore(env, request, chatId, replyTo = null) {
   }
 }
 
-async function probableStoryMatches(env, headline, blurb) {
+export async function probableStoryMatches(env, headline, blurb) {
   if (!env?.ATR_FEED_DB) return [];
   try {
     const result = await env.ATR_FEED_DB.prepare(
@@ -399,7 +399,7 @@ async function probableStoryMatches(env, headline, blurb) {
 // headline + blurb (headline weighted double) and only assigns when the
 // winner clears a confidence margin; otherwise the story is "Other news".
 // Existing items are never re-tagged.
-async function inferCategory(env, headline, blurb) {
+export async function inferCategory(env, headline, blurb) {
   const result = classifyCategory(headline, blurb);
   return result.category || "";
 }
@@ -510,7 +510,7 @@ Return ONLY a JSON object with:
 - needs_review: true only if you cannot derive a clean title from the blurb`;
 }
 
-function cleanHeadlineOutput(value) {
+export function cleanHeadlineOutput(value) {
   return String(value || "")
     .replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, "")
     .replace(/^Headline:?\s*/i, "")
@@ -519,7 +519,7 @@ function cleanHeadlineOutput(value) {
     .trim();
 }
 
-function suppliedHeadlineLooksUsable(value) {
+export function suppliedHeadlineLooksUsable(value) {
   const headline = cleanHeadlineOutput(value);
   return Boolean(headline && headline.length <= 120 && !/[\r\n\t]/.test(headline) && !/https?:\/\/|www\./i.test(headline));
 }
@@ -719,12 +719,12 @@ async function generateHeadlineWithReason(env, blurb) {
     : { ok: false, reason: validation.reason };
 }
 
-async function generateHeadline(env, blurb) {
+export async function generateHeadline(env, blurb) {
   const result = await generateHeadlineWithReason(env, blurb);
   return result.ok ? result.headline : null;
 }
 
-async function ingestItem(env, request, { blurb, url, label, headline, postedBy, country }) {
+export async function ingestItem(env, request, { blurb, url, label, headline, postedBy, country, postedVia }) {
   const origin = new URL(request.url).origin;
   const category = await inferCategory(env, headline, blurb) || undefined;
   const resolvedCountry = country || undefined;
@@ -736,7 +736,7 @@ async function ingestItem(env, request, { blurb, url, label, headline, postedBy,
     country: resolvedCountry,
     tags: [],
     postedBy: postedBy || "telegram_rapid_transit",
-    postedVia: "telegram_rapid_transit",
+    postedVia: postedVia || "telegram_rapid_transit",
     status: "published"
   };
   if (headline) {
