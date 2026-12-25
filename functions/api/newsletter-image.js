@@ -39,12 +39,17 @@ export async function onRequestGet({ env, request }) {
   cacheUrl.searchParams.set("src", sourceUrl.href);
   cacheUrl.searchParams.set("w", String(width));
   const cacheKey = new Request(cacheUrl.toString(), request);
-  const cached = await cache.match(cacheKey);
-  if (cached) return cached;
+  try {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  } catch {
+    // Proceed without cache if edge cache lookup fails.
+  }
 
   let upstream = null;
   try {
     upstream = await fetch(sourceUrl.href, {
+      signal: AbortSignal.timeout(8000),
       cf: {
         image: {
           width,
@@ -60,10 +65,17 @@ export async function onRequestGet({ env, request }) {
   }
 
   if (!upstream || !upstream.ok) {
-    upstream = await fetch(sourceUrl.href);
+    try {
+      upstream = await fetch(sourceUrl.href, {
+        signal: AbortSignal.timeout(8000)
+      });
+    } catch {
+      upstream = null;
+    }
   }
 
-  if (!upstream.ok) {
+  const upstreamType = (upstream?.headers?.get("content-type") || "").toLowerCase();
+  if (!upstream || !upstream.ok || !upstreamType.startsWith("image/")) {
     return new Response("Image fetch failed", {
       status: 502,
       headers: {
@@ -82,7 +94,11 @@ export async function onRequestGet({ env, request }) {
     headers
   });
 
-  await cache.put(cacheKey, response.clone());
+  try {
+    await cache.put(cacheKey, response.clone());
+  } catch {
+    // Cache write failure must not break image delivery.
+  }
   return response;
 }
 

@@ -33,6 +33,19 @@ export async function onRequestPost({ env, request }) {
 
   await ensureAuthTables(env);
 
+  // Generous brute-force guard (10 failed attempts / 15 min per username)
+  // using existing operational_events — no schema migration needed.
+  if (await isLoginRateLimited(env, username)) {
+    return new Response("Too many login attempts. Try again in 15 minutes.", {
+      status: 429,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "retry-after": "900",
+        "cache-control": "no-store"
+      }
+    });
+  }
+
   const user = await env.ATR_FEED_DB.prepare(
     "SELECT username, password_hash, role FROM admin_users WHERE username = ?"
   ).bind(username).first();
@@ -84,6 +97,29 @@ export async function onRequestPost({ env, request }) {
       "cache-control": "no-store"
     }
   });
+}
+
+const LOGIN_RATE_LIMIT_MAX = 10;
+const LOGIN_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+async function isLoginRateLimited(env, username) {
+  if (!env?.ATR_FEED_DB || !username) return false;
+  try {
+    const since = new Date(Date.now() - LOGIN_RATE_LIMIT_WINDOW_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const row = await env.ATR_FEED_DB.prepare(
+      `SELECT COUNT(*) AS count
+       FROM operational_events
+       WHERE workflow = 'admin_auth'
+         AND action = 'login'
+         AND status = 'unauthorized'
+         AND occurred_at >= ?
+         AND json_extract(details_json, '$.username') = ?`
+    ).bind(since, username).first();
+    return Number(row?.count || 0) >= LOGIN_RATE_LIMIT_MAX;
+  } catch {
+    // Fail open so a transient DB issue never locks out admins.
+    return false;
+  }
 }
 
 function redirectWithError(next) {

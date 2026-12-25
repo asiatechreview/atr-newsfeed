@@ -24,7 +24,15 @@ const DASHBOARD_PATHS = new Set([
   "/api/auth/login",
   "/api/auth/logout",
   "/api/auth/me",
-  "/api/auth/users"
+  "/api/auth/profile",
+  "/api/auth/users",
+  "/api/admin/categories",
+  "/api/admin/sources",
+  "/api/site-content/newsletter/refresh",
+  "/api/ai-assist",
+  "/api/story-match",
+  "/api/items/batch",
+  "/api/backfill-linkkeys"
 ]);
 
 export async function onRequest(context) {

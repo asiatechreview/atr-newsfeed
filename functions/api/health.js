@@ -3,7 +3,8 @@ export async function onRequestGet({ env }) {
     const result = await env.ATR_FEED_DB.prepare("SELECT COUNT(*) AS count FROM feed_items").first();
     return json({ ok: true, items: result.count });
   } catch (error) {
-    return json({ ok: false, error: error.message }, 500);
+    console.error("health check failed:", error?.message || error);
+    return json({ ok: false, error: "Database unavailable" }, 500);
   }
 }
 
