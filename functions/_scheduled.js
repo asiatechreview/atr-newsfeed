@@ -60,6 +60,78 @@ async function refreshNewsletterCard(env) {
       details: { error: error.message }
     });
   }
+
+  // Piggyback daily D1 retention cleanup on the existing 01:00 UTC cron so
+  // no extra Cloudflare Cron Trigger is required.
+  await pruneOldRows(env);
+}
+
+// ---------------------------------------------------------------------------
+// 1b. Daily D1 retention cleanup (never touches published items or share logs)
+// ---------------------------------------------------------------------------
+
+async function pruneOldRows(env) {
+  if (!env?.ATR_FEED_DB) return;
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const isoSeconds = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  const statements = [
+    {
+      label: "admin_sessions",
+      sql: "DELETE FROM admin_sessions WHERE expires_at < ?",
+      param: nowIso
+    },
+    {
+      label: "crawler_access_logs",
+      sql: "DELETE FROM crawler_access_logs WHERE requested_at < ?",
+      param: isoSeconds(nowMs - 90 * dayMs)
+    },
+    {
+      label: "operational_events_info",
+      sql: "DELETE FROM operational_events WHERE workflow != 'share' AND severity = 'info' AND status IN ('success', 'info') AND occurred_at < ?",
+      param: isoSeconds(nowMs - 90 * dayMs)
+    },
+    {
+      label: "operational_events_all",
+      sql: "DELETE FROM operational_events WHERE workflow != 'share' AND occurred_at < ?",
+      param: isoSeconds(nowMs - 180 * dayMs)
+    },
+    {
+      label: "rapid_transit_pending",
+      sql: "DELETE FROM rapid_transit_pending WHERE created_at < ?",
+      param: isoSeconds(nowMs - 30 * dayMs)
+    }
+  ];
+
+  const deleted = {};
+  let total = 0;
+
+  for (const stmt of statements) {
+    try {
+      const result = await env.ATR_FEED_DB.prepare(stmt.sql).bind(stmt.param).run();
+      const count = Number(result?.meta?.changes || 0);
+      if (count > 0) {
+        deleted[stmt.label] = count;
+        total += count;
+      }
+    } catch {
+      // Tables created lazily at runtime may not exist yet; keep going.
+    }
+  }
+
+  if (total > 0) {
+    await writeOperationalEvent(env, null, {
+      workflow: "maintenance",
+      action: "prune_old_rows",
+      status: "success",
+      severity: "info",
+      message: `Pruned ${total} expired/old row(s).`,
+      details: { deleted }
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------

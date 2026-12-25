@@ -71,15 +71,18 @@ export async function sessionUser(env, request) {
   ).bind(token, new Date().toISOString()).first();
   if (!row?.username) return null;
 
-  // Sliding renewal: extend the session on every valid use so active admins
-  // are not logged out by the TTL. Admin traffic is low; one UPDATE per
-  // request is negligible and renewal must never break session validation.
-  try {
-    await env.ATR_FEED_DB.prepare(
-      "UPDATE admin_sessions SET expires_at = ? WHERE token = ?"
-    ).bind(new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString(), token).run();
-  } catch {
-    // Ignore renewal failures; the session is still valid.
+  // Sliding renewal: extend the session only when fewer than 25 days remain
+  // (avoids a D1 write on every single admin click while keeping active admins signed in).
+  const renewThresholdMs = (SESSION_TTL_SECONDS - 5 * 24 * 60 * 60) * 1000;
+  const expiresMs = new Date(row.expires_at).getTime();
+  if (Number.isNaN(expiresMs) || expiresMs - Date.now() < renewThresholdMs) {
+    try {
+      await env.ATR_FEED_DB.prepare(
+        "UPDATE admin_sessions SET expires_at = ? WHERE token = ?"
+      ).bind(new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString(), token).run();
+    } catch {
+      // Ignore renewal failures; the session is still valid.
+    }
   }
 
   let role = "super_admin";
@@ -126,7 +129,20 @@ export async function isAdmin(env, request) {
 export function isValidBearer(env, request) {
   const auth = request.headers.get("authorization") || "";
   const expected = env.FEED_INGEST_TOKEN ? `Bearer ${env.FEED_INGEST_TOKEN}` : "";
-  return Boolean(expected && auth === expected);
+  if (!expected) return false;
+  return timingSafeEqualText(auth, expected);
+}
+
+function timingSafeEqualText(a, b) {
+  const enc = new TextEncoder();
+  const ab = enc.encode(String(a || ""));
+  const bb = enc.encode(String(b || ""));
+  const maxLen = Math.max(ab.length, bb.length);
+  let diff = ab.length ^ bb.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (ab[i] || 0) ^ (bb[i] || 0);
+  }
+  return diff === 0;
 }
 
 export function sessionTokenFromRequest(request) {
