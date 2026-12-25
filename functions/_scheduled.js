@@ -103,6 +103,31 @@ async function pruneOldRows(env) {
       label: "rapid_transit_pending",
       sql: "DELETE FROM rapid_transit_pending WHERE created_at < ?",
       param: isoSeconds(nowMs - 30 * dayMs)
+    },
+    {
+      label: "traffic_daily_uniques",
+      sql: "DELETE FROM traffic_daily_uniques WHERE day < ?",
+      param: isoSeconds(nowMs - 2 * dayMs).slice(0, 10)
+    },
+    {
+      label: "traffic_daily_salts",
+      sql: "DELETE FROM traffic_daily_salts WHERE day < ?",
+      param: isoSeconds(nowMs - 2 * dayMs).slice(0, 10)
+    },
+    {
+      label: "traffic_daily_totals",
+      sql: "DELETE FROM traffic_daily_totals WHERE day < ?",
+      param: isoSeconds(nowMs - 365 * dayMs).slice(0, 10)
+    },
+    {
+      label: "traffic_daily_items",
+      sql: "DELETE FROM traffic_daily_items WHERE day < ?",
+      param: isoSeconds(nowMs - 365 * dayMs).slice(0, 10)
+    },
+    {
+      label: "traffic_daily_dims",
+      sql: "DELETE FROM traffic_daily_dims WHERE day < ?",
+      param: isoSeconds(nowMs - 365 * dayMs).slice(0, 10)
     }
   ];
 
