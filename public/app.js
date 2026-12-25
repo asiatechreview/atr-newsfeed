@@ -2439,7 +2439,7 @@ function buildNewsletterSlide(edition) {
 }
 
 async function loadNewsletterCarousel() {
-  const promo = document.querySelector("#newsletter-promo");
+  const promo = document.querySelector("#atr-editions-card");
   if (!promo) return;
 
   try {

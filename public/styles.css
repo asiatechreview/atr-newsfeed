@@ -904,12 +904,12 @@ main {
   margin-top: 16px;
 }
 
-.newsletter-block {
+.atr-editions-block {
   width: min(100%, 840px);
   margin: 0 auto 18px;
 }
 
-.newsletter-promo {
+.atr-editions-card {
   display: grid;
   grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
   grid-template-rows: auto auto;
@@ -946,14 +946,14 @@ main {
   object-fit: cover;
 }
 
-.newsletter-promo h3 {
+.atr-editions-card h3 {
   max-width: 760px;
   margin: 0 0 8px;
   color: var(--text);
   font: 600 19px/1.25 var(--font-body);
 }
 
-.newsletter-promo p:not(.eyebrow) {
+.atr-editions-card p:not(.eyebrow) {
   max-width: 720px;
   margin: 0;
   color: var(--dek);
@@ -992,7 +992,7 @@ main {
 
 
 /* Newsletter carousel (Sai, Nov 2026): last 7 editions, fixed geometry */
-.newsletter-promo.newsletter-carousel {
+.atr-editions-card.newsletter-carousel {
   display: block;
   overflow: hidden;
 }
@@ -1147,17 +1147,17 @@ main {
     height: 13px;
   }
 
-  .newsletter-promo {
+  .atr-editions-card {
     grid-template-columns: 1fr;
     align-items: center;
     gap: 16px 18px;
   }
 
-  .newsletter-promo h3 {
+  .atr-editions-card h3 {
     text-align: center;
   }
 
-  .newsletter-promo p:not(.eyebrow) {
+  .atr-editions-card p:not(.eyebrow) {
     text-align: center;
   }
 
@@ -1636,8 +1636,8 @@ footer {
 .status { font-size: calc(12px * var(--font-scale, 1)); }
 .date { font-size: calc(12px * var(--font-scale, 1)); }
 .topbar h2 { font-size: calc(24px * var(--font-scale, 1)); }
-.newsletter-promo h3 { font-size: calc(19px * var(--font-scale, 1)); }
-.newsletter-promo p:not(.eyebrow) { font-size: calc(14px * var(--font-scale, 1)); }
+.atr-editions-card h3 { font-size: calc(19px * var(--font-scale, 1)); }
+.atr-editions-card p:not(.eyebrow) { font-size: calc(14px * var(--font-scale, 1)); }
 .watchlist h2 { font-size: calc(17px * var(--font-scale, 1)); }
 .watchlist-blurb { font-size: calc(12px * var(--font-scale, 1)); }
 
@@ -1653,8 +1653,8 @@ footer {
   .status { font-size: calc(14px * var(--font-scale, 1)); }
   .date { font-size: calc(14px * var(--font-scale, 1)); }
   .topbar h2 { font-size: calc(27px * var(--font-scale, 1)); }
-  .newsletter-promo h3 { font-size: calc(22px * var(--font-scale, 1)); }
-  .newsletter-promo p:not(.eyebrow) { font-size: calc(17px * var(--font-scale, 1)); }
+  .atr-editions-card h3 { font-size: calc(22px * var(--font-scale, 1)); }
+  .atr-editions-card p:not(.eyebrow) { font-size: calc(17px * var(--font-scale, 1)); }
 }
 
 /* Hide topbar title block until further notice (Sai, Aug 17 2026) */
@@ -1689,13 +1689,13 @@ footer {
      card merge into the page so only imagery defines the edge. The
      block stays inside main's normal content padding, matching the
      site's horizontal inset. */
-  .newsletter-block {
+  .atr-editions-block {
     width: auto;
     margin-left: 0;
     margin-right: 0;
   }
 
-  .newsletter-promo {
+  .atr-editions-card {
     border: 0;
     border-radius: 0;
     box-shadow: none;
@@ -1722,7 +1722,7 @@ footer {
    sitting flush in the content column under the section title. Copy and
    CTA inherit the content column inset so everything lines up. */
 @media (max-width: 640px) {
-  .newsletter-promo {
+  .atr-editions-card {
     padding: 0 0 14px;
   }
 
@@ -1753,12 +1753,12 @@ footer {
    This deliberately starts above the mobile breakpoint: the existing
    image-first mobile layout is unchanged. */
 @media (min-width: 641px) {
-  .newsletter-block {
+  .atr-editions-block {
     width: min(100%, 840px);
     margin: 0 auto 18px;
   }
 
-  .newsletter-promo {
+  .atr-editions-card {
     display: grid;
     grid-template-columns: 250px minmax(0, 1fr);
     grid-template-rows: 141px;
@@ -1797,7 +1797,7 @@ footer {
     padding: 0;
   }
 
-  .newsletter-promo h3 {
+  .atr-editions-card h3 {
     display: -webkit-box;
     margin: 0;
     overflow: hidden;
@@ -1809,7 +1809,7 @@ footer {
     letter-spacing: -0.02em;
   }
 
-  .newsletter-promo p:not(.eyebrow) {
+  .atr-editions-card p:not(.eyebrow) {
     display: -webkit-box;
     margin: 6px 0 0;
     overflow: hidden;
@@ -1836,7 +1836,7 @@ footer {
   }
 
   @media (max-width: 1024px) {
-    .newsletter-promo {
+    .atr-editions-card {
       grid-template-columns: 270px minmax(0, 1fr);
       grid-template-rows: 152px;
       gap: 24px;
@@ -1851,12 +1851,12 @@ footer {
       height: 152px;
     }
 
-    .newsletter-promo h3 {
+    .atr-editions-card h3 {
       font-size: calc(22px * var(--font-scale, 1));
       line-height: 1.24;
     }
 
-    .newsletter-promo p:not(.eyebrow) {
+    .atr-editions-card p:not(.eyebrow) {
       font-size: calc(17px * var(--font-scale, 1));
     }
   }
@@ -2034,15 +2034,15 @@ footer {
   }
 
   /* Compact newsletter hero on phones (preserves full un-truncated copy) */
-  .newsletter-block {
+  .atr-editions-block {
     margin-bottom: 14px;
   }
 
-  .newsletter-block .section-title {
+  .atr-editions-block .section-title {
     margin-bottom: 8px;
   }
 
-  .newsletter-promo {
+  .atr-editions-card {
     padding: 0 0 8px;
   }
 
