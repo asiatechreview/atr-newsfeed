@@ -1487,9 +1487,10 @@ function renderAnalytics(payload) {  const totals = payload.totals || {};
   const max = Math.max(...daily.map((day) => day.visits), 1);
   for (const day of daily) {
     const row = document.createElement("div");
-    row.className = "bar-row";
+    row.className = "bar-row traffic-bar-row";
 
     const label = document.createElement("span");
+    label.className = "bar-label";
     label.textContent = day.date || "-";
     row.append(label);
 
@@ -1503,7 +1504,7 @@ function renderAnalytics(payload) {  const totals = payload.totals || {};
 
     const value = document.createElement("span");
     value.className = "bar-value";
-    value.textContent = `${formatNumber(day.visits)} visits / ${formatNumber(day.pageViews)} views`;
+    value.textContent = `${formatNumber(day.visits)} visits · ${formatNumber(day.pageViews)} views`;
     row.append(value);
     els.analyticsBreakdown.append(row);
   }
@@ -1653,7 +1654,9 @@ function renderBreakdown(target, values, emptyMessage = "No hits in this window.
     row.className = "bar-row";
 
     const name = document.createElement("span");
+    name.className = "bar-label";
     name.textContent = label || "Unclassified";
+    name.title = name.textContent;
     row.append(name);
 
     const track = document.createElement("div");
