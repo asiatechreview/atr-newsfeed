@@ -395,11 +395,17 @@ export async function probableStoryMatches(env, headline, blurb) {
   }
 }
 
+// Automatic category tagging is paused until the classifier is reworked and
+// verified (existing stored tags and explicit manual overrides are unaffected).
+// Country/region auto-tagging is already disabled in processPost().
+const AUTO_CATEGORY_TAGGING_ENABLED = false;
+
 // Weighted classifier for new items. It scores every canonical category on
 // headline + blurb (headline weighted double) and only assigns when the
 // winner clears a confidence margin; otherwise the story is "Other news".
 // Existing items are never re-tagged.
 export async function inferCategory(env, headline, blurb) {
+  if (!AUTO_CATEGORY_TAGGING_ENABLED) return "";
   const result = classifyCategory(headline, blurb);
   return result.category || "";
 }
@@ -771,7 +777,10 @@ async function sendIngestResult(env, chatId, result, headline = null) {
     const titleText = headline || result.item?.headline || "";
     // Show what the classifiers actually stored, so Sai can verify the pick
     // at a glance without opening the admin.
-    const meta = [result.item?.category, result.item?.country].filter(Boolean).join(" · ");
+    const meta = [
+      AUTO_CATEGORY_TAGGING_ENABLED ? result.item?.category : "",
+      result.item?.country
+    ].filter(Boolean).join(" · ");
     const msg = titleText
       ? `🟢 ${titleText}${meta ? `\n${meta}` : ""}`
       : meta
