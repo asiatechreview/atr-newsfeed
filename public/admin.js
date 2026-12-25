@@ -1,5 +1,8 @@
 const DEFAULT_CATEGORY = "Other news";
 const ITEMS_PER_PAGE = 25;
+// Pause automatic category fill until the classifier is reworked and verified.
+// Manual selection and existing items are unaffected.
+const AUTO_CATEGORY_TAGGING_ENABLED = false;
 
 function inferCategory(text) {
   const lower = String(text || "").toLowerCase();
@@ -12,6 +15,7 @@ function inferCategory(text) {
 let lastAutoCategory = "";
 
 function maybeAutoFillCategory() {
+  if (!AUTO_CATEGORY_TAGGING_ENABLED) return;
   if (state.mode !== "new") return;
   const current = els.category.value.trim();
   const untouched = current === "" || current === DEFAULT_CATEGORY || current === lastAutoCategory;
