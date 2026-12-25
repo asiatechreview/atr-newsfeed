@@ -395,8 +395,6 @@ const els = {
   analyticsWindow: document.querySelector("#analytics-window"),
   analyticsPageviews: document.querySelector("#analytics-pageviews"),
   analyticsPvDetail: document.querySelector("#analytics-pv-detail"),
-  analyticsSince: document.querySelector("#analytics-since"),
-  analyticsSinceDetail: document.querySelector("#analytics-since-detail"),
   analyticsDays: document.querySelector("#analytics-days"),
   analyticsBreakdown: document.querySelector("#analytics-breakdown"),
   analyticsWindowSelect: document.querySelector("#analytics-window-select"),
@@ -404,10 +402,6 @@ const els = {
   analyticsCountriesTotal: document.querySelector("#analytics-countries-total"),
   analyticsReferrers: document.querySelector("#analytics-referrers"),
   analyticsReferrersTotal: document.querySelector("#analytics-referrers-total"),
-  analyticsPages: document.querySelector("#analytics-pages"),
-  analyticsPagesTotal: document.querySelector("#analytics-pages-total"),
-  analyticsDevices: document.querySelector("#analytics-devices"),
-  analyticsDevicesTotal: document.querySelector("#analytics-devices-total"),
   trafficPageviews: document.querySelector("#traffic-pageviews"),
   trafficWindow: document.querySelector("#traffic-window"),
   trafficUniques: document.querySelector("#traffic-uniques"),
@@ -1460,11 +1454,6 @@ function renderAnalytics(payload) {  const totals = payload.totals || {};
   els.analyticsPageviews.textContent = formatNumber(totals.pageViews);
   els.analyticsPvDetail.textContent = `${daily.length} days with data`;
 
-  const firstDate = daily.find((day) => day.visits > 0);
-  const lastDate = daily.length ? daily[daily.length - 1].date : null;
-  if (els.analyticsSince) els.analyticsSince.textContent = firstDate ? firstDate.date : "-";
-  if (els.analyticsSinceDetail) els.analyticsSinceDetail.textContent = lastDate ? `through ${lastDate}` : "No traffic yet";
-
   els.analyticsDays.textContent = `${daily.length} days shown`;
   els.analyticsBreakdown.replaceChildren();
 
@@ -1487,9 +1476,10 @@ function renderAnalytics(payload) {  const totals = payload.totals || {};
   const max = Math.max(...daily.map((day) => day.visits), 1);
   for (const day of daily) {
     const row = document.createElement("div");
-    row.className = "bar-row";
+    row.className = "bar-row traffic-bar-row";
 
     const label = document.createElement("span");
+    label.className = "bar-label";
     label.textContent = day.date || "-";
     row.append(label);
 
@@ -1503,7 +1493,7 @@ function renderAnalytics(payload) {  const totals = payload.totals || {};
 
     const value = document.createElement("span");
     value.className = "bar-value";
-    value.textContent = `${formatNumber(day.visits)} visits / ${formatNumber(day.pageViews)} views`;
+    value.textContent = `${formatNumber(day.visits)} visits · ${formatNumber(day.pageViews)} views`;
     row.append(value);
     els.analyticsBreakdown.append(row);
   }
@@ -1653,7 +1643,9 @@ function renderBreakdown(target, values, emptyMessage = "No hits in this window.
     row.className = "bar-row";
 
     const name = document.createElement("span");
+    name.className = "bar-label";
     name.textContent = label || "Unclassified";
+    name.title = name.textContent;
     row.append(name);
 
     const track = document.createElement("div");
