@@ -2050,11 +2050,6 @@ footer {
     margin-bottom: 10px;
   }
 
-  .newsletter-image-link img {
-    max-height: 152px;
-    object-fit: cover;
-  }
-
   /* Balanced, thumb-friendly newsletter control bar */
   .newsletter-actions {
     height: 36px;

@@ -1517,18 +1517,6 @@ function renderArchive() {
   }
 }
 
-function formatFreshness(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const diffMin = Math.floor((Date.now() - date.getTime()) / 60000);
-  if (diffMin >= 0 && diffMin < 1) return "Updated just now";
-  if (diffMin >= 1 && diffMin < 60) return `Updated ${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr >= 1 && diffHr < 24) return `Updated ${diffHr}h ago`;
-  const tz = localTzAbbr();
-  return `Updated ${formatTime(date)}${tz ? ` ${tz}` : ""} · ${formatDayDate(date)}`;
-}
-
 function setFeedStatus(label = "") {
   if (!status) {
     return;
@@ -1539,15 +1527,7 @@ function setFeedStatus(label = "") {
     return;
   }
 
-  const latest = allItems && allItems.length ? allItems[0]?.published_at : null;
-  const freshness = latest ? formatFreshness(latest) : "";
-  if (freshness) {
-    status.textContent = `Live · ${freshness}`;
-    return;
-  }
-
-  const tz = localTzAbbr();
-  status.textContent = `Live · ${formatTime(new Date())}${tz ? ` ${tz}` : ""} · ${formatDayDate(new Date())}`;
+  status.textContent = `Live · ${formatTime(new Date())} ${localTzAbbr()} · ${formatDayDate(new Date())}`;
 }
 
 function renderSignal(items) {
