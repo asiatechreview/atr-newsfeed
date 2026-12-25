@@ -408,6 +408,25 @@ const els = {
   analyticsPagesTotal: document.querySelector("#analytics-pages-total"),
   analyticsDevices: document.querySelector("#analytics-devices"),
   analyticsDevicesTotal: document.querySelector("#analytics-devices-total"),
+  trafficPageviews: document.querySelector("#traffic-pageviews"),
+  trafficWindow: document.querySelector("#traffic-window"),
+  trafficUniques: document.querySelector("#traffic-uniques"),
+  trafficUniquesNote: document.querySelector("#traffic-uniques-note"),
+  trafficStories: document.querySelector("#traffic-stories"),
+  trafficFeeds: document.querySelector("#traffic-feeds"),
+  trafficFeedsNote: document.querySelector("#traffic-feeds-note"),
+  trafficDays: document.querySelector("#traffic-days"),
+  trafficWindowSelect: document.querySelector("#traffic-window-select"),
+  trafficDaily: document.querySelector("#traffic-daily"),
+  trafficNote: document.querySelector("#traffic-note"),
+  trafficTopStories: document.querySelector("#traffic-top-stories"),
+  trafficStoriesTotal: document.querySelector("#traffic-stories-total"),
+  trafficCountries: document.querySelector("#traffic-countries"),
+  trafficCountriesTotal: document.querySelector("#traffic-countries-total"),
+  trafficReferrers: document.querySelector("#traffic-referrers"),
+  trafficReferrersTotal: document.querySelector("#traffic-referrers-total"),
+  trafficFeedsBreakdown: document.querySelector("#traffic-feeds-breakdown"),
+  trafficFeedsTotal: document.querySelector("#traffic-feeds-total"),
   newsletterStatus: document.querySelector("#newsletter-status"),
   newsletterForm: document.querySelector("#newsletter-form"),
   newsletterTitle: document.querySelector("#newsletter-title"),
@@ -570,6 +589,7 @@ async function checkSession() {
       loadSourceOptions();
       startNewItem();
       loadOps();
+      loadServerTraffic();
       loadAnalytics();
       loadSiteContent();
       loadDashboard();
@@ -809,6 +829,7 @@ els.profilePasswordSave.addEventListener("click", changePassword);
 els.refreshButton.addEventListener("click", () => {
   loadItems();
   loadOps();
+  loadServerTraffic();
   loadAnalytics();
   loadDashboard();
 });
@@ -820,6 +841,7 @@ if (mobileRefreshButton) {
   mobileRefreshButton.addEventListener("click", () => {
     loadItems();
     loadOps();
+    loadServerTraffic();
     loadAnalytics();
     loadDashboard();
   });
@@ -831,6 +853,7 @@ if (mobileNewButton) {
     switchTab("publish");
   });
 }
+els.trafficWindowSelect?.addEventListener("change", () => loadServerTraffic());
 els.analyticsWindowSelect.addEventListener("change", () => loadAnalytics());
 els.dashboardWindow.addEventListener("change", () => loadDashboard());
 els.searchInput.addEventListener("input", filterItems);
@@ -1283,6 +1306,131 @@ async function loadOps() {
   } finally {
     endLoad();
   }
+}
+
+async function loadServerTraffic() {
+  if (!els.trafficPageviews) return;
+  beginLoad();
+  try {
+    const days = els.trafficWindowSelect?.value || "7";
+    const response = await fetch(`/api/traffic?days=${encodeURIComponent(days)}&_=${Date.now()}`, {
+      headers: { accept: "application/json" },
+      credentials: "same-origin"
+    });
+    if (!response.ok) throw new Error(`/api/traffic returned ${response.status}`);
+    const payload = await response.json();
+    renderServerTraffic(payload);
+  } catch (error) {
+    els.trafficPageviews.textContent = "Error";
+    if (els.trafficWindow) els.trafficWindow.textContent = error.message;
+  } finally {
+    endLoad();
+  }
+}
+
+function renderServerTraffic(payload) {
+  const totals = payload.totals || {};
+  const daily = Array.isArray(payload.daily) ? payload.daily : [];
+  const win = payload.window || {};
+  const feedsTotal = Number(totals.rssHits || 0) + Number(totals.feedJsonHits || 0) + Number(totals.apiHits || 0);
+
+  els.trafficPageviews.textContent = formatNumber(totals.pageViews || 0);
+  if (els.trafficWindow) els.trafficWindow.textContent = `${win.days || 7} day window (UTC)`;
+  if (els.trafficUniques) els.trafficUniques.textContent = formatNumber(totals.dailyUniques || 0);
+  if (els.trafficUniquesNote) {
+    els.trafficUniquesNote.textContent = win.days === 1 ? "Estimated unique visitors today" : "Sum of per-day unique visitors";
+  }
+  if (els.trafficStories) els.trafficStories.textContent = formatNumber(totals.storyOpens || 0);
+  if (els.trafficFeeds) els.trafficFeeds.textContent = formatNumber(feedsTotal);
+  if (els.trafficNote && payload.note) els.trafficNote.textContent = payload.note;
+
+  if (els.trafficDays) els.trafficDays.textContent = `${daily.length} day${daily.length === 1 ? "" : "s"} with data`;
+
+  if (els.trafficDaily) {
+    els.trafficDaily.replaceChildren();
+    if (!daily.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No server traffic recorded yet. Counts begin as soon as visitors open bulletin.asiatechreview.com.";
+      els.trafficDaily.append(empty);
+    } else {
+      const max = Math.max(...daily.map((day) => Number(day.pageViews || 0)), 1);
+      for (const day of daily) {
+        const row = document.createElement("div");
+        row.className = "bar-row traffic-bar-row";
+
+        const label = document.createElement("span");
+        label.textContent = day.date || "-";
+        row.append(label);
+
+        const track = document.createElement("div");
+        track.className = "bar-track";
+        const fill = document.createElement("div");
+        fill.className = "bar-fill";
+        const views = Number(day.pageViews || 0);
+        fill.style.width = `${views > 0 ? Math.max(4, (views / max) * 100) : 0}%`;
+        track.append(fill);
+        row.append(track);
+
+        const value = document.createElement("span");
+        value.className = "bar-value";
+        value.textContent = `${formatNumber(views)} views · ${formatNumber(day.uniques || 0)} uniq`;
+        row.append(value);
+
+        els.trafficDaily.append(row);
+      }
+    }
+  }
+
+  const topStories = Array.isArray(payload.topStories) ? payload.topStories : [];
+  if (els.trafficStoriesTotal) els.trafficStoriesTotal.textContent = `${formatNumber(topStories.length)} shown`;
+  if (els.trafficTopStories) {
+    els.trafficTopStories.replaceChildren();
+    if (!topStories.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No shared story opens in this window.";
+      els.trafficTopStories.append(empty);
+    } else {
+      for (const story of topStories) {
+        const row = document.createElement("div");
+        row.className = "traffic-story-row";
+
+        const main = document.createElement("div");
+        main.className = "traffic-story-main";
+
+        const link = document.createElement("a");
+        link.className = "traffic-story-link";
+        link.href = `https://bulletin.asiatechreview.com/?item=${encodeURIComponent(story.itemKey)}`;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = story.headline || `Story ${story.itemKey}`;
+        main.append(link);
+
+        const meta = document.createElement("span");
+        meta.className = "traffic-story-meta";
+        meta.textContent = story.sourceName ? `${story.sourceName} · ?item=${story.itemKey}` : `?item=${story.itemKey}`;
+        main.append(meta);
+
+        const hits = document.createElement("span");
+        hits.className = "traffic-story-hits";
+        hits.textContent = `${formatNumber(story.hits || 0)} opens`;
+
+        row.append(main, hits);
+        els.trafficTopStories.append(row);
+      }
+    }
+  }
+
+  const breakdowns = payload.breakdowns || {};
+  const countries = {};
+  for (const [code, count] of Object.entries(breakdowns.countries || {})) {
+    const label = code === "XX" ? "Unknown" : (COUNTRY_NAMES[code] || code);
+    countries[label] = count;
+  }
+  renderAnalyticsBreakdown(countries, els.trafficCountries, els.trafficCountriesTotal);
+  renderAnalyticsBreakdown(breakdowns.referrers || {}, els.trafficReferrers, els.trafficReferrersTotal);
+  renderAnalyticsBreakdown(breakdowns.feeds || {}, els.trafficFeedsBreakdown, els.trafficFeedsTotal);
 }
 
 async function loadAnalytics() {
@@ -3311,6 +3459,26 @@ sidebar?.addEventListener("click", (event) => {
 });
 
 /* ============ REDESIGN ENHANCEMENTS (Aug 23, 2026) ============ */
+// Analytics tabs: Server Traffic | Cloudflare Beacon
+(function () {
+  const tabServer = document.querySelector("#analytics-tab-server");
+  const tabCf = document.querySelector("#analytics-tab-cf");
+  const panelServer = document.querySelector("#analytics-server-panel");
+  const panelCf = document.querySelector("#analytics-cf-panel");
+  if (tabServer && tabCf && panelServer && panelCf) {
+    const activate = (server) => {
+      tabServer.classList.toggle("active", server);
+      tabCf.classList.toggle("active", !server);
+      tabServer.setAttribute("aria-selected", server ? "true" : "false");
+      tabCf.setAttribute("aria-selected", server ? "false" : "true");
+      panelServer.hidden = !server;
+      panelCf.hidden = server;
+    };
+    tabServer.addEventListener("click", () => activate(true));
+    tabCf.addEventListener("click", () => activate(false));
+  }
+})();
+
 // Ingest Log tabs: Failures | Successes
 (function () {
   const tabFail = document.querySelector("#ops-tab-failures");

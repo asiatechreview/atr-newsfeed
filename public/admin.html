@@ -15,7 +15,7 @@
   <script>
     document.documentElement.dataset.theme = "light";
   </script>
-  <link rel="stylesheet" href="/admin.css?v=20261225-look-a">
+  <link rel="stylesheet" href="/admin.css?v=20261225-server-traffic">
 </head>
 <body class="logged-out">
   <div class="app">
@@ -523,47 +523,122 @@
 
         <!-- ============ ANALYTICS ============ -->
         <section id="analytics-view" hidden>
-          <div class="stats">
-            <article class="stat">
-              <span class="stat-label">Visits</span>
-              <strong id="analytics-visits" class="stat-value">-</strong>
-              <span id="analytics-window" class="stat-note">-</span>
-            </article>
-            <article class="stat">
-              <span class="stat-label">Page Views</span>
-              <strong id="analytics-pageviews" class="stat-value">-</strong>
-              <span id="analytics-pv-detail" class="stat-note">-</span>
-            </article>
+          <div class="seg-tabs" role="tablist" aria-label="Analytics source">
+            <button id="analytics-tab-server" class="seg-tab active" type="button" role="tab" aria-selected="true">Server Traffic</button>
+            <button id="analytics-tab-cf" class="seg-tab" type="button" role="tab" aria-selected="false">Cloudflare Beacon</button>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div class="card-title">Daily Traffic <small id="analytics-days">-</small></div>
-              <select id="analytics-window-select" class="input select-auto">
-                <option value="7">7 days</option>
-                <option value="14">14 days</option>
-                <option value="30">30 days</option>
-              </select>
+          <div id="analytics-server-panel">
+            <div class="stats">
+              <article class="stat">
+                <span class="stat-label">Page Views</span>
+                <strong id="traffic-pageviews" class="stat-value">-</strong>
+                <span id="traffic-window" class="stat-note">-</span>
+              </article>
+              <article class="stat">
+                <span class="stat-label">Daily Uniques</span>
+                <strong id="traffic-uniques" class="stat-value">-</strong>
+                <span id="traffic-uniques-note" class="stat-note">Sum of per-day unique visitors</span>
+              </article>
+              <article class="stat">
+                <span class="stat-label">Story Opens</span>
+                <strong id="traffic-stories" class="stat-value">-</strong>
+                <span class="stat-note">Direct ?item= link opens</span>
+              </article>
+              <article class="stat">
+                <span class="stat-label">Feeds &amp; API</span>
+                <strong id="traffic-feeds" class="stat-value">-</strong>
+                <span id="traffic-feeds-note" class="stat-note">RSS, JSON &amp; API v1</span>
+              </article>
             </div>
-            <div id="analytics-breakdown" class="breakdown"></div>
-          </div>
 
-          <div class="grid-2">
             <div class="card">
               <div class="card-head">
-                <div class="card-title">Top Countries <small id="analytics-countries-total">-</small></div>
+                <div class="card-title">Daily Traffic <small id="traffic-days">-</small></div>
+                <select id="traffic-window-select" class="input select-auto">
+                  <option value="1">Today (1d)</option>
+                  <option value="7" selected>7 days</option>
+                  <option value="14">14 days</option>
+                  <option value="30">30 days</option>
+                  <option value="90">90 days</option>
+                </select>
               </div>
-              <div id="analytics-countries" class="breakdown"></div>
+              <div id="traffic-daily" class="breakdown"></div>
+              <p id="traffic-note" class="traffic-note">First-party server-side counts on bulletin.asiatechreview.com. Excludes known bots, link-preview fetchers, and health checks. No cookies or raw IPs stored.</p>
             </div>
-            <div class="card">
-              <div class="card-head">
-                <div class="card-title">Top Referrers <small id="analytics-referrers-total">-</small></div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Top Stories Opened <small id="traffic-stories-total">-</small></div>
+                </div>
+                <div id="traffic-top-stories" class="traffic-story-list"></div>
               </div>
-              <div id="analytics-referrers" class="breakdown"></div>
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Top Countries <small id="traffic-countries-total">-</small></div>
+                </div>
+                <div id="traffic-countries" class="breakdown"></div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Top Referrers <small id="traffic-referrers-total">-</small></div>
+                </div>
+                <div id="traffic-referrers" class="breakdown"></div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Feeds &amp; API <small id="traffic-feeds-total">-</small></div>
+                </div>
+                <div id="traffic-feeds-breakdown" class="breakdown"></div>
+              </div>
             </div>
           </div>
 
+          <div id="analytics-cf-panel" hidden>
+            <div class="stats">
+              <article class="stat">
+                <span class="stat-label">Visits</span>
+                <strong id="analytics-visits" class="stat-value">-</strong>
+                <span id="analytics-window" class="stat-note">-</span>
+              </article>
+              <article class="stat">
+                <span class="stat-label">Page Views</span>
+                <strong id="analytics-pageviews" class="stat-value">-</strong>
+                <span id="analytics-pv-detail" class="stat-note">-</span>
+              </article>
+            </div>
 
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">Daily Traffic <small id="analytics-days">-</small></div>
+                <select id="analytics-window-select" class="input select-auto">
+                  <option value="7">7 days</option>
+                  <option value="14">14 days</option>
+                  <option value="30">30 days</option>
+                </select>
+              </div>
+              <div id="analytics-breakdown" class="breakdown"></div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Top Countries <small id="analytics-countries-total">-</small></div>
+                </div>
+                <div id="analytics-countries" class="breakdown"></div>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Top Referrers <small id="analytics-referrers-total">-</small></div>
+                </div>
+                <div id="analytics-referrers" class="breakdown"></div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- ============ NEWSLETTER ============ -->
@@ -923,6 +998,6 @@
     <button id="mobile-refresh-button" type="button">Refresh</button>
   </nav>
 
-  <script src="/admin.js?v=20261122-share-stats" defer></script>
+  <script src="/admin.js?v=20261225-server-traffic" defer></script>
 </body>
 </html>

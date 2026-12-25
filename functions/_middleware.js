@@ -1,4 +1,5 @@
 import { shouldLogCrawlerPath, writeCrawlerAccessLog } from "./_lib/crawler-log.js";
+import { classifyTrafficKind, recordTrafficHit, shouldRecordTraffic } from "./_lib/traffic-counter.js";
 import { readSiteContent } from "./_lib/site-content.js";
 import { ogMetaBlock, lookupItem } from "./_lib/og-preview.js";
 
@@ -21,6 +22,7 @@ const DASHBOARD_PATHS = new Set([
   "/admin.js",
   "/api/dashboard",
   "/api/analytics",
+  "/api/traffic",
   "/api/auth/login",
   "/api/auth/logout",
   "/api/auth/me",
@@ -50,10 +52,31 @@ export async function onRequest(context) {
   }
 
   const response = await context.next();
+  const trafficKind = classifyTrafficKind(pathname);
 
   if (HOMEPAGE_PATHS.has(pathname) && isHtml(response)) {
-    const injected = await injectHomepageMeta(response, context.env, url);
+    const meta = { resolvedItem: null };
+    const injected = await injectHomepageMeta(response, context.env, url, meta);
+    const finalResponse = injected || response;
+    if (trafficKind && shouldRecordTraffic(url, context.request, finalResponse, trafficKind)) {
+      context.waitUntil(recordTrafficHit({
+        env: context.env,
+        request: context.request,
+        response: finalResponse,
+        url,
+        kind: trafficKind,
+        resolvedItem: meta.resolvedItem
+      }));
+    }
     if (injected) return injected;
+  } else if (trafficKind && shouldRecordTraffic(url, context.request, response, trafficKind)) {
+    context.waitUntil(recordTrafficHit({
+      env: context.env,
+      request: context.request,
+      response,
+      url,
+      kind: trafficKind
+    }));
   }
 
   if (shouldLogCrawlerPath(pathname)) {
@@ -136,7 +159,7 @@ function preRenderItemCard(item) {
   `;
 }
 
-async function injectHomepageMeta(response, env, url) {
+async function injectHomepageMeta(response, env, url, meta = null) {
   try {
     const original = await response.text();
     let html = original;
@@ -146,6 +169,7 @@ async function injectHomepageMeta(response, env, url) {
     const itemParam = url.searchParams.get("item");
     if (itemParam) {
       resolvedItem = await lookupItem(env, itemParam);
+      if (meta) meta.resolvedItem = resolvedItem;
       if (resolvedItem) {
         const itemCardHtml = preRenderItemCard(resolvedItem);
         if (itemCardHtml) {
