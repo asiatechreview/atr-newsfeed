@@ -936,7 +936,7 @@ function inferTags(item, blurb) {
     add(categoryTag);
   }
 
-  if (/\b(e-commerce|ecommerce|commerce|marketplace|online retail|retail|b2b e-commerce|b2b ecommerce|udaan|shein|amazon|fast-fashion|warehouses?)\b/.test(text)) {
+  if (/\b(e-commerce|ecommerce|online commerce|marketplace|online retail|retail|b2b e-commerce|b2b ecommerce|udaan|shein|amazon|fast-fashion|fulfillment)\b/.test(text)) {
     add("e-commerce");
   }
 
@@ -1517,6 +1517,18 @@ function renderArchive() {
   }
 }
 
+function formatFreshness(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const diffMin = Math.floor((Date.now() - date.getTime()) / 60000);
+  if (diffMin >= 0 && diffMin < 1) return "Updated just now";
+  if (diffMin >= 1 && diffMin < 60) return `Updated ${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr >= 1 && diffHr < 24) return `Updated ${diffHr}h ago`;
+  const tz = localTzAbbr();
+  return `Updated ${formatTime(date)}${tz ? ` ${tz}` : ""} · ${formatDayDate(date)}`;
+}
+
 function setFeedStatus(label = "") {
   if (!status) {
     return;
@@ -1527,7 +1539,15 @@ function setFeedStatus(label = "") {
     return;
   }
 
-  status.textContent = `Live · ${formatTime(new Date())} ${localTzAbbr()} · ${formatDayDate(new Date())}`;
+  const latest = allItems && allItems.length ? allItems[0]?.published_at : null;
+  const freshness = latest ? formatFreshness(latest) : "";
+  if (freshness) {
+    status.textContent = `Live · ${freshness}`;
+    return;
+  }
+
+  const tz = localTzAbbr();
+  status.textContent = `Live · ${formatTime(new Date())}${tz ? ` ${tz}` : ""} · ${formatDayDate(new Date())}`;
 }
 
 function renderSignal(items) {
@@ -2481,10 +2501,14 @@ async function loadNewsletterCarousel() {
     };
     const prevArrow = makeArrow("prev", "Previous newsletter", "‹");
     const nextArrow = makeArrow("next", "Next newsletter", "›");
+    const counter = document.createElement("span");
+    counter.className = "newsletter-counter";
+    counter.setAttribute("aria-live", "polite");
+    counter.textContent = `1 / ${editions.length}`;
     const divider = document.createElement("span");
     divider.className = "newsletter-divider";
     divider.setAttribute("aria-hidden", "true");
-    actions.append(read, divider, prevArrow, nextArrow);
+    actions.append(read, divider, counter, prevArrow, nextArrow);
     promo.appendChild(actions);
 
     const slides = [...track.querySelectorAll(".newsletter-slide")];
@@ -2546,6 +2570,7 @@ async function loadNewsletterCarousel() {
       const edition = editions[currentIndex] || {};
       read.href = edition.url || "#";
       read.setAttribute("aria-label", `Read ${edition.title || "newsletter"} on Asia Tech Review`);
+      counter.textContent = `${currentIndex + 1} / ${slides.length}`;
       sync();
     };
 

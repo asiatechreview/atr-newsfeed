@@ -1973,3 +1973,133 @@ footer {
     font-size: 17px;
   }
 }
+
+/* ============================================================
+   Bulletin polish pass (Dec 25 2026)
+   - Subtle 1/7 slide counter in newsletter controls
+   - Single-line Live status + tighter mobile spacing so the first
+     breaking story sits cleanly above the fold on phones
+   - Expanded mobile touch targets without bloating desktop visuals
+   ============================================================ */
+.newsletter-counter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  border-right: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: none;
+}
+
+@media (max-width: 640px) {
+  /* Keep masthead + topbar crisp so the first headline shows above the fold */
+  .site-masthead {
+    padding: 16px 18px 12px;
+  }
+
+  .site-masthead .masthead-sub {
+    margin-top: 8px;
+  }
+
+  main {
+    padding: 12px 18px 24px;
+  }
+
+  .topbar {
+    margin-bottom: 10px;
+  }
+
+  .topbar-actions {
+    gap: 8px;
+  }
+
+  /* Single-line Live status line, dot aligned nicely */
+  .status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .status-dot {
+    flex-shrink: 0;
+  }
+
+  /* Compact newsletter hero on phones (preserves full un-truncated copy) */
+  .newsletter-block {
+    margin-bottom: 14px;
+  }
+
+  .newsletter-block .section-title {
+    margin-bottom: 8px;
+  }
+
+  .newsletter-promo {
+    padding: 0 0 8px;
+  }
+
+  .newsletter-image-link {
+    margin-bottom: 10px;
+  }
+
+  .newsletter-image-link img {
+    max-height: 152px;
+    object-fit: cover;
+  }
+
+  /* Balanced, thumb-friendly newsletter control bar */
+  .newsletter-actions {
+    height: 36px;
+    margin-top: 10px;
+  }
+
+  .newsletter-cta {
+    padding: 0 13px;
+    font-size: 12.5px;
+  }
+
+  .newsletter-counter {
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+
+  .newsletter-arrow {
+    width: 38px;
+    font-size: 17px;
+  }
+
+  /* Comfortable invisible hit areas for small mobile controls */
+  .item-copy-link,
+  .rss-link,
+  .theme-toggle,
+  .font-toggle,
+  .search-toggle,
+  .pagination a,
+  .pagination button {
+    position: relative;
+  }
+
+  .item-copy-link::after,
+  .rss-link::after,
+  .theme-toggle::after,
+  .font-toggle::after,
+  .search-toggle::after,
+  .pagination a::after,
+  .pagination button::after {
+    content: "";
+    position: absolute;
+    inset: -8px -6px;
+  }
+
+  .feed .date {
+    margin-top: 10px;
+  }
+}

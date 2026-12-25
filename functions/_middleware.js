@@ -189,13 +189,21 @@ async function applyNewsletterHtml(html, env) {
 
     let next = html;
     if (url) {
-      next = next.replaceAll("https://www.asiatechreview.com/p/grab-bets-on-fintech-to-reinforce", url);
+      next = next
+        .replace(/(<a\b[^>]*id="newsletter-image-link"[^>]*href=")[^"]*(")/, `$1${url}$2`)
+        .replace(/(<a\b[^>]*id="newsletter-read-link"[^>]*href=")[^"]*(")/, `$1${url}$2`);
     }
     if (image) {
-      next = next.replace(/(<img id="newsletter-image" src=")[^"]*(")/, `$1${image}$2`);
+      next = next.replace(/(<img\b[^>]*id="newsletter-image"[^>]*src=")[^"]*(")/, `$1${image}$2`);
     }
-    next = next.replaceAll("Grab bets on fintech to reinforce its tech story", title);
-    next = next.replaceAll("The company's bid to become a fintech heavyweight is about to face its first major test", blurb);
+    if (title) {
+      next = next
+        .replace(/(<h3\b[^>]*id="newsletter-title"[^>]*>)[\s\S]*?(<\/h3>)/, `$1${title}$2`)
+        .replace(/(<img\b[^>]*id="newsletter-image"[^>]*alt=")[^"]*(")/, `$1${title}$2`);
+    }
+    if (blurb) {
+      next = next.replace(/(<p\b[^>]*id="newsletter-blurb"[^>]*>)[\s\S]*?(<\/p>)/, `$1${blurb}$2`);
+    }
 
     return next === html ? null : next;
   } catch {
