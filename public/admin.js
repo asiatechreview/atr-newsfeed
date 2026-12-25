@@ -395,8 +395,6 @@ const els = {
   analyticsWindow: document.querySelector("#analytics-window"),
   analyticsPageviews: document.querySelector("#analytics-pageviews"),
   analyticsPvDetail: document.querySelector("#analytics-pv-detail"),
-  analyticsSince: document.querySelector("#analytics-since"),
-  analyticsSinceDetail: document.querySelector("#analytics-since-detail"),
   analyticsDays: document.querySelector("#analytics-days"),
   analyticsBreakdown: document.querySelector("#analytics-breakdown"),
   analyticsWindowSelect: document.querySelector("#analytics-window-select"),
@@ -404,10 +402,6 @@ const els = {
   analyticsCountriesTotal: document.querySelector("#analytics-countries-total"),
   analyticsReferrers: document.querySelector("#analytics-referrers"),
   analyticsReferrersTotal: document.querySelector("#analytics-referrers-total"),
-  analyticsPages: document.querySelector("#analytics-pages"),
-  analyticsPagesTotal: document.querySelector("#analytics-pages-total"),
-  analyticsDevices: document.querySelector("#analytics-devices"),
-  analyticsDevicesTotal: document.querySelector("#analytics-devices-total"),
   trafficPageviews: document.querySelector("#traffic-pageviews"),
   trafficWindow: document.querySelector("#traffic-window"),
   trafficUniques: document.querySelector("#traffic-uniques"),
@@ -1459,11 +1453,6 @@ function renderAnalytics(payload) {  const totals = payload.totals || {};
   els.analyticsWindow.textContent = `${window.days || 7} day window`;
   els.analyticsPageviews.textContent = formatNumber(totals.pageViews);
   els.analyticsPvDetail.textContent = `${daily.length} days with data`;
-
-  const firstDate = daily.find((day) => day.visits > 0);
-  const lastDate = daily.length ? daily[daily.length - 1].date : null;
-  if (els.analyticsSince) els.analyticsSince.textContent = firstDate ? firstDate.date : "-";
-  if (els.analyticsSinceDetail) els.analyticsSinceDetail.textContent = lastDate ? `through ${lastDate}` : "No traffic yet";
 
   els.analyticsDays.textContent = `${daily.length} days shown`;
   els.analyticsBreakdown.replaceChildren();
