@@ -1430,6 +1430,8 @@ function normalizeItem(item) {
     headline: HEADLINE_OVERRIDES.get(id) || editorialHeadline(item) || deriveHeadline(blurb),
     tags: itemTags(item, blurb),
     follows_item_id: item.follows_item_id != null && item.follows_item_id !== "" ? Number(item.follows_item_id) : null,
+    earlier_story_ids: Array.isArray(item.earlier_story_ids) ? item.earlier_story_ids : [],
+    earlier_stories: Array.isArray(item.earlier_stories) ? item.earlier_stories : (item.earlier_story ? [item.earlier_story] : []),
     earlier_story: item.earlier_story || null,
     follow_ups: Array.isArray(item.follow_ups) ? item.follow_ups : []
   };
@@ -2135,9 +2137,11 @@ function buildStoryLinkRow(prefix, target) {
 }
 
 function renderStoryLinks(itemNode, item) {
-  const earlier = item.earlier_story;
+  const earlierList = Array.isArray(item.earlier_stories) && item.earlier_stories.length
+    ? item.earlier_stories
+    : (item.earlier_story ? [item.earlier_story] : []);
   const followUps = Array.isArray(item.follow_ups) ? item.follow_ups : [];
-  if (!earlier && !followUps.length) return;
+  if (!earlierList.length && !followUps.length) return;
 
   const itemMain = itemNode.querySelector(".item-main");
   if (!itemMain) return;
@@ -2146,7 +2150,7 @@ function renderStoryLinks(itemNode, item) {
   box.className = "story-links";
   box.setAttribute("aria-label", "Related story context");
 
-  if (earlier) {
+  for (const earlier of earlierList) {
     const dateLabel = shortLinkDate(earlier.published_at);
     box.append(buildStoryLinkRow(dateLabel ? `Earlier (${dateLabel}):` : "Earlier:", earlier));
   }

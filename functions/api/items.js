@@ -2,7 +2,7 @@ import { STATIC_ITEMS } from "../_data/static-items.js";
 import { getActor, isAdmin } from "../_lib/admin-auth.js";
 import { ensureLinkKeyColumn, linkKeyFor } from "../_lib/link-key.js";
 import { writeOperationalEvent } from "../_lib/operational-log.js";
-import { attachStoryLinks, ensureFollowsColumn, validateFollowsTarget } from "../_lib/story-links.js";
+import { attachStoryLinks, ensureFollowsColumn, saveStoryLinks, validateEarlierLinks } from "../_lib/story-links.js";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
@@ -852,20 +852,29 @@ export async function onRequestPatch({ env, request }) {
   const postedBy = body.postedBy === undefined ? undefined : clean(body.postedBy);
   const postedVia = body.postedVia === undefined ? undefined : clean(body.postedVia);
   const scheduledAt = body.scheduledAt === undefined ? undefined : clean(body.scheduledAt);
-  const hasFollows = Object.prototype.hasOwnProperty.call(body, "follows_item_id") || Object.prototype.hasOwnProperty.call(body, "followsItemId");
-  const rawFollows = Object.prototype.hasOwnProperty.call(body, "follows_item_id") ? body.follows_item_id : body.followsItemId;
+  const hasEarlierArray = Object.prototype.hasOwnProperty.call(body, "earlier_story_ids") || Object.prototype.hasOwnProperty.call(body, "earlierStoryIds");
+  const hasFollows = hasEarlierArray || Object.prototype.hasOwnProperty.call(body, "follows_item_id") || Object.prototype.hasOwnProperty.call(body, "followsItemId");
+  const rawFollows = Object.prototype.hasOwnProperty.call(body, "earlier_story_ids")
+    ? body.earlier_story_ids
+    : Object.prototype.hasOwnProperty.call(body, "earlierStoryIds")
+      ? body.earlierStoryIds
+      : Object.prototype.hasOwnProperty.call(body, "follows_item_id")
+        ? body.follows_item_id
+        : body.followsItemId;
 
   if (headline === undefined && blurb === undefined && sourceName === undefined && sourceUrl === undefined && category === undefined && country === undefined && tags === undefined && status === undefined && postedBy === undefined && postedVia === undefined && scheduledAt === undefined && !hasFollows) {
-    return json({ error: "headline, blurb, sourceName, sourceUrl, category, country, tags, status, postedBy, postedVia, scheduledAt or follows_item_id is required" }, 400);
+    return json({ error: "headline, blurb, sourceName, sourceUrl, category, country, tags, status, postedBy, postedVia, scheduledAt, earlier_story_ids or follows_item_id is required" }, 400);
   }
 
+  let nextEarlierIds = null;
   let nextFollowsItemId = current.follows_item_id ?? null;
   if (hasFollows) {
-    const check = await validateFollowsTarget(env, id, rawFollows);
+    const check = await validateEarlierLinks(env, id, rawFollows);
     if (!check.ok) {
       return json({ error: check.error }, 400);
     }
-    nextFollowsItemId = check.value;
+    nextEarlierIds = check.value;
+    nextFollowsItemId = nextEarlierIds[0] ?? null;
   }
 
   const nextHeadline = headline === undefined ? current.headline : clean(headline);
@@ -909,6 +918,10 @@ export async function onRequestPatch({ env, request }) {
     .bind(nextHeadline || null, nextBlurb, nextSourceName, nextSourceUrl, nextCategory, nextCountry || "", nextTags, nextLinkKey, nextStatus, nextPostedBy, nextPostedVia, nextScheduledAt, nextFollowsItemId, id)
     .first();
 
+  if (hasFollows && result) {
+    await saveStoryLinks(env, id, nextEarlierIds);
+  }
+
   if (result) {
     await attachStoryLinks(env, [result]);
   }
@@ -926,7 +939,7 @@ export async function onRequestPatch({ env, request }) {
     details: {
       category: result?.category,
       headline: result?.headline,
-      ...(hasFollows ? { follows_item_id: nextFollowsItemId } : {})
+      ...(hasFollows ? { earlier_story_ids: nextEarlierIds, follows_item_id: nextFollowsItemId } : {})
     }
   });
 

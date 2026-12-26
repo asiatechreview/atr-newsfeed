@@ -473,8 +473,7 @@ const els = {
   liveEditCancel: document.querySelector("#live-edit-cancel"),
   liveEditReadbackStatus: document.querySelector("#live-edit-readback-status"),
   liveEditReadbackOutput: document.querySelector("#live-edit-readback-output"),
-  liveEditFollowsLabel: document.querySelector("#live-edit-follows-label"),
-  liveEditFollowsClear: document.querySelector("#live-edit-follows-clear"),
+  liveEditFollowsSelected: document.querySelector("#live-edit-follows-selected"),
   liveEditFollowsWrap: document.querySelector("#live-edit-follows-wrap"),
   liveEditFollowsSummary: document.querySelector("#live-edit-follows-summary"),
   liveEditFollowsSearch: document.querySelector("#live-edit-follows-search"),
@@ -934,11 +933,6 @@ els.liveEditForm.addEventListener("submit", (event) => {
   saveLiveEditor();
 });
 els.liveEditRemove.addEventListener("click", removeLiveEditor);
-els.liveEditFollowsClear?.addEventListener("click", () => {
-  state.followsDraftId = null;
-  renderFollowsCurrent();
-  renderFollowsCandidates();
-});
 els.liveEditFollowsSearch?.addEventListener("input", () => renderFollowsCandidates());
 els.liveEditFollowsOlder?.addEventListener("change", () => renderFollowsCandidates());
 els.liveEditOverlay.addEventListener("click", (event) => {
@@ -2606,8 +2600,11 @@ function fillLiveEditor(item) {
 
   els.liveEditReadbackStatus.textContent = "Loaded";
   els.liveEditReadbackOutput.textContent = JSON.stringify(item, null, 2);
-  state.initialFollowsId = item.follows_item_id != null && item.follows_item_id !== "" ? Number(item.follows_item_id) : null;
-  state.followsDraftId = state.initialFollowsId;
+  const loadedIds = Array.isArray(item.earlier_story_ids) && item.earlier_story_ids.length
+    ? item.earlier_story_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+    : (item.follows_item_id != null && item.follows_item_id !== "" ? [Number(item.follows_item_id)] : []);
+  state.initialEarlierIds = [...loadedIds];
+  state.earlierDraftIds = [...loadedIds];
   if (els.liveEditFollowsWrap) {
     els.liveEditFollowsWrap.open = false;
     els.liveEditFollowsWrap.classList.toggle("is-disabled", !editable);
@@ -2620,9 +2617,6 @@ function fillLiveEditor(item) {
     els.liveEditFollowsOlder.checked = false;
     els.liveEditFollowsOlder.disabled = !editable;
   }
-  if (els.liveEditFollowsClear) {
-    els.liveEditFollowsClear.disabled = !editable;
-  }
   renderFollowsCurrent();
   renderFollowsCandidates();
   loadItemHistory(item);
@@ -2634,11 +2628,17 @@ function closeLiveEditor() {
   state.selected = null;
 }
 
+const MAX_EARLIER_LINKS = 3;
+
 function findStoryById(id) {
   if (id == null || id === "") return null;
   const key = String(id);
   const fromList = state.items.find((candidate) => String(candidate.id) === key);
   if (fromList) return fromList;
+  const fromEarlier = Array.isArray(state.selected?.earlier_stories)
+    ? state.selected.earlier_stories.find((entry) => String(entry.id) === key)
+    : null;
+  if (fromEarlier) return fromEarlier;
   if (state.selected?.earlier_story && String(state.selected.earlier_story.id) === key) {
     return state.selected.earlier_story;
   }
@@ -2646,24 +2646,55 @@ function findStoryById(id) {
 }
 
 function renderFollowsCurrent() {
-  if (!els.liveEditFollowsLabel) return;
-  const targetId = state.followsDraftId;
-  if (!targetId) {
-    els.liveEditFollowsLabel.textContent = "No earlier story linked.";
-    els.liveEditFollowsLabel.classList.add("is-empty");
-    if (els.liveEditFollowsClear) els.liveEditFollowsClear.hidden = true;
-    if (els.liveEditFollowsSummary) els.liveEditFollowsSummary.textContent = "Choose earlier story";
+  if (!els.liveEditFollowsSelected) return;
+  els.liveEditFollowsSelected.replaceChildren();
+  const ids = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
+
+  if (els.liveEditFollowsSummary) {
+    els.liveEditFollowsSummary.textContent = ids.length
+      ? `Manage earlier stories (${ids.length}/${MAX_EARLIER_LINKS})`
+      : "Add earlier story";
+  }
+
+  if (!ids.length) {
+    const empty = document.createElement("span");
+    empty.className = "follows-current-text is-empty";
+    empty.textContent = "No earlier stories linked.";
+    els.liveEditFollowsSelected.append(empty);
     return;
   }
-  const target = findStoryById(targetId);
-  const datePart = target?.published_at
-    ? new Date(target.published_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-    : "";
-  const titlePart = target?.headline || `Story #${targetId}`;
-  els.liveEditFollowsLabel.textContent = datePart ? `↳ Earlier (${datePart}): ${titlePart}` : `↳ Earlier: ${titlePart}`;
-  els.liveEditFollowsLabel.classList.remove("is-empty");
-  if (els.liveEditFollowsClear) els.liveEditFollowsClear.hidden = false;
-  if (els.liveEditFollowsSummary) els.liveEditFollowsSummary.textContent = "Change earlier story";
+
+  const numeric = Number(state.selected?.id);
+  const editable = Number.isInteger(numeric) && numeric > 0;
+
+  for (const targetId of ids) {
+    const target = findStoryById(targetId);
+    const row = document.createElement("div");
+    row.className = "follows-current";
+
+    const label = document.createElement("span");
+    label.className = "follows-current-text";
+    const datePart = target?.published_at
+      ? new Date(target.published_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      : "";
+    const titlePart = target?.headline || `Story #${targetId}`;
+    label.textContent = datePart ? `↳ Earlier (${datePart}): ${titlePart}` : `↳ Earlier: ${titlePart}`;
+    row.append(label);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn btn-ghost btn-sm";
+    removeBtn.textContent = "Remove";
+    removeBtn.disabled = !editable;
+    removeBtn.addEventListener("click", () => {
+      state.earlierDraftIds = (state.earlierDraftIds || []).filter((id) => id !== targetId);
+      renderFollowsCurrent();
+      renderFollowsCandidates();
+    });
+    row.append(removeBtn);
+
+    els.liveEditFollowsSelected.append(row);
+  }
 }
 
 function formatFollowsGap(newerIso, olderIso) {
@@ -2687,6 +2718,15 @@ function renderFollowsCandidates() {
   const includeOlder = Boolean(els.liveEditFollowsOlder?.checked);
   const query = String(els.liveEditFollowsSearch?.value || "").trim().toLowerCase();
   const maxWindowMs = 48 * 3600 * 1000;
+  const selectedIds = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
+  const atLimit = selectedIds.length >= MAX_EARLIER_LINKS;
+
+  if (atLimit) {
+    const note = document.createElement("p");
+    note.className = "follows-limit-note";
+    note.textContent = `Maximum ${MAX_EARLIER_LINKS} earlier stories linked — remove one above to add another.`;
+    els.liveEditFollowsList.append(note);
+  }
 
   const candidates = state.items
     .filter((candidate) => {
@@ -2694,8 +2734,9 @@ function renderFollowsCandidates() {
       if (!Number.isInteger(cid) || cid <= 0) return false;
       if (cid === myId) return false;
       if (candidate.status && candidate.status !== "published") return false;
-      // Exclude direct reverse link to prevent circular references.
-      if (Number(candidate.follows_item_id) === myId) return false;
+      // Exclude direct reverse links to prevent circular references.
+      const candEarlier = Array.isArray(candidate.earlier_story_ids) ? candidate.earlier_story_ids.map(Number) : [];
+      if (Number(candidate.follows_item_id) === myId || candEarlier.includes(myId)) return false;
 
       const ms = new Date(candidate.published_at).getTime();
       if (!Number.isNaN(srcMs) && !Number.isNaN(ms)) {
@@ -2722,7 +2763,7 @@ function renderFollowsCandidates() {
 
   for (const candidate of candidates) {
     const cid = Number(candidate.id);
-    const selected = state.followsDraftId === cid;
+    const selected = selectedIds.includes(cid);
 
     const row = document.createElement("div");
     row.className = selected ? "follows-candidate selected" : "follows-candidate";
@@ -2743,13 +2784,13 @@ function renderFollowsCandidates() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = selected ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm";
-    btn.textContent = selected ? "Selected" : "Select";
-    btn.disabled = selected;
+    btn.textContent = selected ? "Added" : "Add";
+    btn.disabled = selected || atLimit;
     btn.addEventListener("click", () => {
-      state.followsDraftId = cid;
+      if (selectedIds.includes(cid) || (state.earlierDraftIds || []).length >= MAX_EARLIER_LINKS) return;
+      state.earlierDraftIds = [...(state.earlierDraftIds || []), cid];
       renderFollowsCurrent();
       renderFollowsCandidates();
-      if (els.liveEditFollowsWrap) els.liveEditFollowsWrap.open = false;
     });
 
     row.append(main, btn);
@@ -2848,11 +2889,11 @@ async function saveLiveEditor() {
     payload.scheduledAt = null;
   }
 
-  const nextFollowsId = state.followsDraftId ?? null;
-  const initialFollowsId = state.initialFollowsId ?? null;
-  const followsChanged = nextFollowsId !== initialFollowsId;
+  const nextEarlierIds = [...(state.earlierDraftIds || [])].map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, MAX_EARLIER_LINKS);
+  const initialEarlierIds = [...(state.initialEarlierIds || [])].map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const followsChanged = JSON.stringify([...nextEarlierIds].sort((a, b) => a - b)) !== JSON.stringify([...initialEarlierIds].sort((a, b) => a - b));
   if (followsChanged) {
-    payload.follows_item_id = nextFollowsId;
+    payload.earlier_story_ids = nextEarlierIds;
   }
 
   if (!payload.blurb || !payload.sourceName || !payload.sourceUrl || !payload.category) {
@@ -2880,8 +2921,11 @@ async function saveLiveEditor() {
       const idx = state.items.findIndex((candidate) => String(candidate.id) === String(item.id));
       if (idx >= 0) state.items[idx] = { ...state.items[idx], ...updated };
       state.selected = { ...state.selected, ...updated };
-      state.initialFollowsId = updated.follows_item_id != null && updated.follows_item_id !== "" ? Number(updated.follows_item_id) : null;
-      state.followsDraftId = state.initialFollowsId;
+      const savedIds = Array.isArray(updated.earlier_story_ids)
+        ? updated.earlier_story_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+        : [];
+      state.initialEarlierIds = [...savedIds];
+      state.earlierDraftIds = [...savedIds];
       renderFollowsCurrent();
       renderFollowsCandidates();
     }
