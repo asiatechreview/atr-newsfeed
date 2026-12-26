@@ -480,6 +480,7 @@ const els = {
   liveEditFollowsSummary: document.querySelector("#live-edit-follows-summary"),
   liveEditFollowsSearch: document.querySelector("#live-edit-follows-search"),
   liveEditFollowsOlder: document.querySelector("#live-edit-follows-older"),
+  liveEditFollowsAll: document.querySelector("#live-edit-follows-all"),
   liveEditFollowsList: document.querySelector("#live-edit-follows-list"),
   liveEditExtUrl: document.querySelector("#live-edit-ext-url"),
   liveEditExtLabel: document.querySelector("#live-edit-ext-label"),
@@ -950,6 +951,7 @@ els.liveEditForm.addEventListener("submit", (event) => {
 els.liveEditRemove.addEventListener("click", removeLiveEditor);
 els.liveEditFollowsSearch?.addEventListener("input", () => renderFollowsCandidates());
 els.liveEditFollowsOlder?.addEventListener("change", () => renderFollowsCandidates());
+els.liveEditFollowsAll?.addEventListener("change", () => renderFollowsCandidates());
 els.liveEditExtAdd?.addEventListener("click", () => addExternalContextLink());
 [els.liveEditExtUrl, els.liveEditExtLabel].forEach((input) => {
   input?.addEventListener("keydown", (event) => {
@@ -2657,6 +2659,10 @@ function fillLiveEditor(item) {
     els.liveEditFollowsOlder.checked = false;
     els.liveEditFollowsOlder.disabled = !editable;
   }
+  if (els.liveEditFollowsAll) {
+    els.liveEditFollowsAll.checked = false;
+    els.liveEditFollowsAll.disabled = !editable;
+  }
   if (els.liveEditExtUrl) {
     els.liveEditExtUrl.value = "";
     els.liveEditExtUrl.disabled = !editable;
@@ -2876,6 +2882,99 @@ function formatFollowsGap(newerIso, olderIso) {
   return `${days}d earlier`;
 }
 
+const CONTEXT_NOISE_TERMS = new Set([
+  // Common English stop words
+  "the", "and", "for", "that", "this", "with", "from", "into", "onto", "over", "under", "after",
+  "before", "amid", "among", "about", "more", "less", "than", "then", "when", "where", "which",
+  "while", "will", "would", "could", "should", "have", "has", "had", "been", "being", "were",
+  "was", "are", "its", "their", "they", "them", "his", "her", "our", "your", "also", "only",
+  "just", "even", "such", "some", "most", "many", "much", "very", "both", "each", "other",
+  "next", "last", "first", "second", "third", "new", "now", "own", "out", "off", "back", "down",
+  "says", "said", "told", "tells", "say", "report", "reports", "reported", "according", "plans",
+  "plan", "planned", "set", "sets", "make", "makes", "made", "making", "push", "pushes", "pushing",
+  "seek", "seeks", "seeking", "aim", "aims", "launch", "launches", "launched", "build", "builds",
+  "building", "grow", "grows", "growth", "rise", "rises", "rising", "fall", "falls", "falling",
+  "high", "low", "major", "big", "global", "world", "local", "year", "years", "month", "months",
+  "week", "weeks", "day", "days", "time", "million", "billion", "trillion", "percent", "nearly",
+  "around", "roughly", "about", "between", "through", "across", "during", "against", "without",
+  "could", "may", "might", "still", "already", "soon", "expected", "move", "moves", "moving",
+  "need", "needs", "want", "wants", "using", "used", "uses", "use", "work", "works", "working",
+  "help", "helps", "part", "way", "ways", "two", "three", "four", "five", "six", "seven", "eight",
+  // Broad ATR geography & genre terms (avoid matching unrelated regional/AI news)
+  "china", "chinese", "beijing", "shanghai", "shenzhen", "usa", "american", "america", "washington",
+  "india", "indian", "delhi", "mumbai", "bengaluru", "japan", "japanese", "tokyo", "korea", "korean",
+  "seoul", "taiwan", "taiwanese", "asia", "asian", "southeast", "singapore", "hong", "kong",
+  "vietnam", "thailand", "malaysia", "indonesia", "philippines", "tech", "technology", "company",
+  "companies", "firm", "firms", "startup", "startups", "business", "industry", "industrial",
+  "sector", "market", "markets", "stock", "stocks", "share", "shares", "investor", "investors",
+  "investment", "fund", "funding", "money", "deal", "deals", "price", "prices", "cost", "costs",
+  "revenue", "profit", "earnings", "quarter", "sales", "value", "valuation", "government",
+  "officials", "state", "country", "countries", "firm", "giant", "maker", "makers", "group",
+  "platform", "service", "services", "product", "products", "user", "users", "system", "systems",
+  "data", "model", "models", "software", "hardware", "chip", "chips", "semiconductor", "semiconductors",
+  "digital", "online", "cloud", "app", "apps", "ceo", "founder", "founders", "chief", "executive"
+]);
+
+function extractContextTerms(text, isHeadline = false) {
+  const raw = String(text || "").replace(/['’]s\b/g, "");
+  const terms = new Map(); // normalized -> { display, entity }
+  const re = /[\p{L}\p{N}][\p{L}\p{N}-]*/gu;
+  let match;
+  let idx = 0;
+  while ((match = re.exec(raw))) {
+    const word = match[0];
+    const norm = word.toLowerCase();
+    const isStart = idx === 0;
+    idx += 1;
+    if (norm.length < 3 || CONTEXT_NOISE_TERMS.has(norm)) continue;
+    if (/^\d+$/.test(norm)) continue;
+    const isAcronym = word.length >= 2 && word.length <= 8 && /^[A-Z][A-Z0-9-]+$/.test(word);
+    const isMidCap = !isStart && /^[A-Z][a-z]/.test(word);
+    const entity = isAcronym || isMidCap;
+    const existing = terms.get(norm);
+    if (!existing) {
+      terms.set(norm, { display: word, entity, headline: isHeadline });
+    } else if (entity && !existing.entity) {
+      existing.entity = true;
+      existing.display = word;
+    }
+  }
+  return terms;
+}
+
+function scoreContextCandidate(src, cand) {
+  const srcH = extractContextTerms(src.headline, true);
+  const srcB = extractContextTerms(src.blurb, false);
+  const candH = extractContextTerms(cand.headline, true);
+  const candB = extractContextTerms(cand.blurb, false);
+
+  const srcAll = new Map([...srcB, ...srcH]);
+  const candAll = new Map([...candB, ...candH]);
+
+  let score = 0;
+  const matched = [];
+  for (const [term, sMeta] of srcAll) {
+    const cMeta = candAll.get(term);
+    if (!cMeta) continue;
+    const inBothHeadlines = srcH.has(term) && candH.has(term);
+    const inOneHeadline = srcH.has(term) || candH.has(term);
+    const isEntity = sMeta.entity || cMeta.entity;
+    let pts = 0;
+    if (inBothHeadlines) pts = 4;
+    else if (inOneHeadline) pts = 2;
+    else pts = 1;
+    if (isEntity) pts += 2;
+    score += pts;
+    matched.push({ term: sMeta.display || cMeta.display || term, pts });
+  }
+
+  matched.sort((a, b) => b.pts - a.pts);
+  return {
+    score,
+    matched: matched.slice(0, 3).map((m) => m.term)
+  };
+}
+
 function renderFollowsCandidates() {
   if (!els.liveEditFollowsList || !state.selected) return;
   els.liveEditFollowsList.replaceChildren();
@@ -2884,10 +2983,12 @@ function renderFollowsCandidates() {
   const myId = Number(item.id);
   const srcMs = new Date(item.published_at).getTime();
   const includeOlder = Boolean(els.liveEditFollowsOlder?.checked);
+  const showAllRecent = Boolean(els.liveEditFollowsAll?.checked);
   const query = String(els.liveEditFollowsSearch?.value || "").trim().toLowerCase();
   const maxWindowMs = 48 * 3600 * 1000;
   const selectedIds = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
   const atLimit = totalContextDraftCount() >= MAX_EARLIER_LINKS;
+  const suggestMode = !query && !showAllRecent;
 
   if (atLimit) {
     const note = document.createElement("p");
@@ -2896,42 +2997,69 @@ function renderFollowsCandidates() {
     els.liveEditFollowsList.append(note);
   }
 
-  const candidates = state.items
-    .filter((candidate) => {
-      const cid = Number(candidate.id);
-      if (!Number.isInteger(cid) || cid <= 0) return false;
-      if (cid === myId) return false;
-      if (candidate.status && candidate.status !== "published") return false;
-      // Exclude direct reverse links to prevent circular references.
-      const candEarlier = Array.isArray(candidate.earlier_story_ids) ? candidate.earlier_story_ids.map(Number) : [];
-      if (Number(candidate.follows_item_id) === myId || candEarlier.includes(myId)) return false;
+  const eligible = state.items.filter((candidate) => {
+    const cid = Number(candidate.id);
+    if (!Number.isInteger(cid) || cid <= 0) return false;
+    if (cid === myId) return false;
+    if (candidate.status && candidate.status !== "published") return false;
+    // Exclude direct reverse links to prevent circular references.
+    const candEarlier = Array.isArray(candidate.earlier_story_ids) ? candidate.earlier_story_ids.map(Number) : [];
+    if (Number(candidate.follows_item_id) === myId || candEarlier.includes(myId)) return false;
 
-      const ms = new Date(candidate.published_at).getTime();
-      if (!Number.isNaN(srcMs) && !Number.isNaN(ms)) {
-        if (ms > srcMs) return false;
-        if (!includeOlder && srcMs - ms > maxWindowMs) return false;
-      }
-      if (query) {
-        const hay = `${candidate.headline || ""} ${candidate.source_name || ""} ${candidate.blurb || ""}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    })
-    .slice(0, 40);
+    const ms = new Date(candidate.published_at).getTime();
+    if (!Number.isNaN(srcMs) && !Number.isNaN(ms)) {
+      if (ms > srcMs) return false;
+      if (!includeOlder && srcMs - ms > maxWindowMs) return false;
+    }
+    if (query) {
+      const hay = `${candidate.headline || ""} ${candidate.source_name || ""} ${candidate.blurb || ""}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
 
-  if (!candidates.length) {
+  let displayRows;
+  if (suggestMode) {
+    displayRows = eligible
+      .map((candidate) => {
+        const cid = Number(candidate.id);
+        const { score, matched } = scoreContextCandidate(item, candidate);
+        return { candidate, score, matched, isSelected: selectedIds.includes(cid) };
+      })
+      .filter((entry) => entry.isSelected || entry.score >= 4)
+      .sort((a, b) => {
+        if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1;
+        if (b.score !== a.score) return b.score - a.score;
+        return new Date(b.candidate.published_at).getTime() - new Date(a.candidate.published_at).getTime();
+      })
+      .slice(0, 12);
+  } else {
+    displayRows = eligible.slice(0, 40).map((candidate) => ({
+      candidate,
+      score: 0,
+      matched: [],
+      isSelected: selectedIds.includes(Number(candidate.id))
+    }));
+  }
+
+  if (!displayRows.length) {
     const empty = document.createElement("p");
     empty.className = "follows-empty";
-    empty.textContent = includeOlder
-      ? "No earlier published stories match your search."
-      : "No earlier stories in the past 48 hours match. Check “Include older than 48h” to widen.";
+    if (suggestMode) {
+      empty.textContent = includeOlder
+        ? "No close matches found. Search above or check “Show all recent”."
+        : "No close matches in the past 48 hours. Search above or check “Show all recent”.";
+    } else {
+      empty.textContent = includeOlder
+        ? "No earlier published stories match your search."
+        : "No earlier stories in the past 48 hours match. Check “Include older than 48h” to widen.";
+    }
     els.liveEditFollowsList.append(empty);
     return;
   }
 
-  for (const candidate of candidates) {
+  for (const { candidate, matched, isSelected: selected } of displayRows) {
     const cid = Number(candidate.id);
-    const selected = selectedIds.includes(cid);
 
     const row = document.createElement("div");
     row.className = selected ? "follows-candidate selected" : "follows-candidate";
@@ -2946,7 +3074,14 @@ function renderFollowsCandidates() {
 
     const meta = document.createElement("span");
     meta.className = "follows-candidate-meta";
-    meta.textContent = [formatFollowsGap(item.published_at, candidate.published_at), candidate.source_name || ""].filter(Boolean).join(" · ");
+    const metaParts = [formatFollowsGap(item.published_at, candidate.published_at), candidate.source_name || ""].filter(Boolean);
+    meta.textContent = metaParts.join(" · ");
+    if (matched.length) {
+      const hint = document.createElement("span");
+      hint.className = "follows-match-hint";
+      hint.textContent = `${metaParts.length ? " · " : ""}Matched: ${matched.join(", ")}`;
+      meta.append(hint);
+    }
     main.append(meta);
 
     const btn = document.createElement("button");
