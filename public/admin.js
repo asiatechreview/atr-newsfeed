@@ -2042,7 +2042,7 @@ function renderList() {
   });
   checkTh.append(selectAll);
   headRow.append(checkTh);
-  for (const label of ["ID", "Title", "Publisher", "Category", "Region", "Shares", "Published", "Visible", "Link"]) {
+  for (const label of ["ID", "Title", "Publisher", "Category", "Shares", "Context", "Published", "Visible", "Link"]) {
     const th = document.createElement("th");
     th.textContent = label;
     if (label === "ID") th.className = "id-cell";
@@ -2129,48 +2129,6 @@ function renderList() {
     catTd.append(buildCatPill());
     tr.append(catTd);
 
-    // Region / country tag: same interaction pattern as Category.
-    const regionTd = document.createElement("td");
-    regionTd.dataset.label = "Region";
-    const currentCountry = item.country || "";
-
-    const buildCountrySelect = () => {
-      const sel = document.createElement("select");
-      sel.className = "input cat-edit";
-      for (const name of COUNTRY_OPTIONS) {
-        const opt = document.createElement("option");
-        opt.value = name;
-        opt.textContent = name;
-        if (name === currentCountry) opt.selected = true;
-        sel.append(opt);
-      }
-      sel.addEventListener("change", () => saveItemCountry(item, sel.value));
-      sel.addEventListener("click", (event) => event.stopPropagation());
-      sel.addEventListener("blur", () => {
-        if (sel.value === currentCountry) regionTd.replaceChildren(buildCountryPill());
-      });
-      return sel;
-    };
-
-    const buildCountryPill = () => {
-      const pill = document.createElement("button");
-      pill.type = "button";
-      pill.className = "cat-pill";
-      pill.textContent = currentCountry || "Set region";
-      pill.style.setProperty("--cat", "#64748b");
-      pill.title = "Change region";
-      pill.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const sel = buildCountrySelect();
-        regionTd.replaceChildren(sel);
-        sel.focus();
-      });
-      return pill;
-    };
-
-    regionTd.append(buildCountryPill());
-    tr.append(regionTd);
-
     const shareTd = document.createElement("td");
     shareTd.className = "nowrap share-cell";
     shareTd.dataset.label = "Shares";
@@ -2182,6 +2140,44 @@ function renderList() {
       shareTd.append(recent);
     }
     tr.append(shareTd);
+
+    // Context links column (replaces unused Region column for now).
+    const contextTd = document.createElement("td");
+    contextTd.className = "nowrap context-cell";
+    contextTd.dataset.label = "Context";
+    const earlierCount = Array.isArray(item.earlier_story_ids) && item.earlier_story_ids.length
+      ? item.earlier_story_ids.length
+      : (item.follows_item_id != null && item.follows_item_id !== "" ? 1 : 0);
+    const followUpCount = Array.isArray(item.follow_ups) ? item.follow_ups.length : 0;
+    const isEditable = Number.isInteger(Number(item.id)) && Number(item.id) > 0;
+
+    const contextBtn = document.createElement("button");
+    contextBtn.type = "button";
+    contextBtn.className = "context-pill";
+    if (earlierCount > 0) {
+      contextBtn.classList.add("is-linked");
+      contextBtn.textContent = followUpCount > 0
+        ? `↳ ${earlierCount}/${MAX_EARLIER_LINKS} · +${followUpCount}`
+        : `↳ ${earlierCount}/${MAX_EARLIER_LINKS}`;
+      const titles = (Array.isArray(item.earlier_stories) ? item.earlier_stories : [])
+        .map((entry) => entry.headline)
+        .filter(Boolean);
+      contextBtn.title = titles.length ? `Earlier: ${titles.join(" | ")}` : "Manage linked earlier stories";
+    } else if (followUpCount > 0) {
+      contextBtn.classList.add("is-followup");
+      contextBtn.textContent = `${followUpCount} follow-up${followUpCount === 1 ? "" : "s"}`;
+      contextBtn.title = "Has follow-up story; click to manage earlier links";
+    } else {
+      contextBtn.textContent = "+ Link";
+      contextBtn.title = "Add earlier story context (up to 3)";
+    }
+    contextBtn.disabled = !isEditable;
+    contextBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openLiveEditor(item.id, { focusLinks: true });
+    });
+    contextTd.append(contextBtn);
+    tr.append(contextTd);
 
     tr.append(cell(formatDateTime(item.published_at), "nowrap", "Published"));
 
@@ -2536,7 +2532,7 @@ function tagsToInput(value) {
   return String(tags);
 }
 
-function openLiveEditor(id) {
+function openLiveEditor(id, { focusLinks = false } = {}) {
   const item = state.items.find((candidate) => String(candidate.id) === String(id));
   if (!item) return;
 
@@ -2548,7 +2544,15 @@ function openLiveEditor(id) {
   fillLiveEditor(item);
   els.liveEditOverlay.hidden = false;
   document.body.classList.add("edit-open");
-  els.liveEditHeadline.focus();
+  if (focusLinks && els.liveEditFollowsWrap && !els.liveEditFollowsWrap.classList.contains("is-disabled")) {
+    els.liveEditFollowsWrap.open = true;
+    window.requestAnimationFrame(() => {
+      els.liveEditFollowsWrap.scrollIntoView({ behavior: "smooth", block: "center" });
+      els.liveEditFollowsSearch?.focus();
+    });
+  } else {
+    els.liveEditHeadline.focus();
+  }
 }
 
 function fillLiveEditor(item) {

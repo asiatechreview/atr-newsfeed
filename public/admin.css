@@ -1533,15 +1533,16 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
   }
   .item-table td.id-cell::before { content: "#"; }
 
-  /* Row 3: category / region pills + copy link button flush right */
+  /* Row 3: category + context link pills + copy link button flush right */
   .item-table td[data-label="Category"] { order: 10; margin-top: 4px; }
-  .item-table td[data-label="Region"] { order: 11; margin-top: 4px; }
+  .item-table td[data-label="Context"] { order: 11; margin-top: 4px; }
   .item-table td[data-label="Link"] {
     order: 12;
     margin-top: 4px;
     margin-left: auto;
   }
-  .item-table .cat-pill { min-height: 28px; padding: 3px 10px; font-size: 11.5px; }
+  .item-table .cat-pill,
+  .item-table .context-pill { min-height: 28px; padding: 3px 10px; font-size: 11.5px; }
   .item-table td.truncate {
     max-width: none;
     overflow: visible;
@@ -1852,4 +1853,47 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
   .follows-candidate {
     gap: 8px;
   }
+  .context-pill {
+    min-height: 32px;
+    padding: 4px 11px;
+  }
+}
+
+/* ============ LIVE ITEMS CONTEXT PILL ============ */
+.context-cell {
+  width: 1%;
+}
+.context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.context-pill:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.context-pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.context-pill.is-linked {
+  border-color: var(--accent);
+  background: var(--primary-dim);
+  color: var(--accent);
+}
+.context-pill.is-followup {
+  border-color: var(--border-2);
+  color: var(--text);
 }
