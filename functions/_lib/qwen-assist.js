@@ -139,6 +139,93 @@ export async function suggestCategory(env, blurb, headline) {
   return null;
 }
 
+// Streamlined, event-first categories for the 1-week Qwen auto-classification trial.
+export const QWEN_CATEGORY_NAMES = [
+  // Event-first (priority when the main event is financial, deal, policy, or security)
+  "Earnings", "Funding", "Deals", "Markets", "Policy", "Cybersecurity",
+  // Topic categories
+  "AI", "Chips", "Cloud", "Robotics", "EVs & Mobility", "Hardware",
+  "E-commerce", "Fintech", "Crypto", "Energy", "Biotech & Health",
+  "Space", "Telecoms", "Gaming & Media", "Other news"
+];
+
+export const QWEN_COUNTRY_NAMES = [
+  "China", "India", "Japan", "South Korea", "Taiwan",
+  "Singapore", "Indonesia", "Malaysia", "Vietnam", "Thailand", "Philippines", "Hong Kong",
+  "Southeast Asia", "Asia", "US", "Europe", "UK", "UAE", "Global"
+];
+
+const COUNTRY_ALIASES = new Map([
+  ["usa", "US"],
+  ["u.s.", "US"],
+  ["u.s", "US"],
+  ["united states", "US"],
+  ["america", "US"],
+  ["eu", "Europe"],
+  ["european union", "Europe"],
+  ["united kingdom", "UK"],
+  ["britain", "UK"],
+  ["korea", "South Korea"],
+  ["sea", "Southeast Asia"],
+  ["hk", "Hong Kong"],
+  ["united arab emirates", "UAE"],
+  ["other", ""]
+]);
+
+const CATEGORY_LOOKUP = new Map(QWEN_CATEGORY_NAMES.map((c) => [c.toLowerCase(), c]));
+const COUNTRY_LOOKUP = new Map(QWEN_COUNTRY_NAMES.map((c) => [c.toLowerCase(), c]));
+
+export function normalizeQwenCategory(raw) {
+  const cleaned = cleanAssistText(raw).toLowerCase();
+  if (!cleaned) return "";
+  return CATEGORY_LOOKUP.get(cleaned) || "";
+}
+
+export function normalizeQwenCountry(raw) {
+  const cleaned = cleanAssistText(raw).toLowerCase();
+  if (!cleaned) return "";
+  if (COUNTRY_ALIASES.has(cleaned)) return COUNTRY_ALIASES.get(cleaned);
+  return COUNTRY_LOOKUP.get(cleaned) || "";
+}
+
+// Classify both category (event-first) and region/country in a single Qwen JSON call.
+// Always fails open ({ category: "", country: "" }) so ingest is never blocked.
+export async function classifyStoryWithQwen(env, headline, blurb) {
+  const catList = QWEN_CATEGORY_NAMES.join(", ");
+  const countryList = QWEN_COUNTRY_NAMES.join(", ");
+  const system = `You classify news items for ATR (Asia Tech Review), a daily Asia tech bulletin.
+Return ONLY a valid JSON object: {"category":"...","country":"..."}.
+
+CATEGORY — pick exactly ONE from: ${catList}.
+Use EVENT-FIRST priority:
+1. If the main event is financial results, profit, loss, revenue, or guidance -> Earnings.
+2. If the main event is a startup/company raising capital (seed, Series A-Z, funding round) -> Funding.
+3. If the main event is M&A, buyout, merger, acquisition, stake, or divestment -> Deals.
+4. If the main event is IPO, listing, stock move, valuation, or market selloff/rally -> Markets.
+5. If the main event is government action, regulation, export controls/curbs, subsidies, antitrust, bans, tax probe, or law -> Policy.
+6. If the main event is a hack, breach, ransomware, cyberattack, or security flaw -> Cybersecurity.
+7. Otherwise pick the primary sector/topic: AI, Chips, Cloud, Robotics, EVs & Mobility, Hardware, E-commerce, Fintech, Crypto, Energy, Biotech & Health, Space, Telecoms, or Gaming & Media.
+8. Only use "Other news" if nothing fits.
+
+COUNTRY / REGION — pick exactly ONE from: ${countryList}.
+Pick the primary country or region where the story happens or where the main actor/regulator is based. Do NOT pick a country merely mentioned in passing.
+- For policy/action stories: pick the regulator/government taking action (e.g. US announces export curbs -> US; Beijing responds -> China; India summons Samsung -> India).
+- For broad multi-country Southeast Asia stories -> Southeast Asia; broader Asia -> Asia.
+- If genuinely unclear, return "" for country.
+
+Output ONLY the JSON object with no explanation.`;
+
+  const user = `Headline: ${headline || "—"}\nBlurb: ${String(blurb || "").slice(0, 1200)}`;
+  const text = await runQwen(env, system, user, 60);
+  const parsed = extractJsonObject(text);
+  if (!parsed) return { category: "", country: "" };
+
+  return {
+    category: normalizeQwenCategory(parsed.category),
+    country: normalizeQwenCountry(parsed.country)
+  };
+}
+
 // Suggest 2-5 single-word tags for a blurb.
 export async function suggestTags(env, blurb, headline) {
   const system = `You suggest tags for ATR (Asia Tech Review) bulletin items. Rules: tags are short, single-topic words only. Max two words, no phrases, no descriptive clauses. 2-5 tags per item: country/region, company, sector, event type. Good: China, AI, Earnings, IPO, DeepSeek, Semiconductors, South Korea, SK Hynix. Bad: "Open-weight models", "Digital sovereignty", "Tech stocks", "Valuations". Output ONLY a JSON array of strings, e.g. ["China", "AI", "DeepSeek"].`;

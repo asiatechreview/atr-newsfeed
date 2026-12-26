@@ -4,6 +4,7 @@ import { categoryRules } from "../../_lib/categories.js";
 import { findStoryMatches } from "../../_lib/story-match.js";
 import { classifyCategory } from "../../_lib/category-classifier.js";
 import { classifyCountry } from "../../_lib/country-classifier.js";
+import { classifyStoryWithQwen } from "../../_lib/qwen-assist.js";
 import { refreshNewsletterCardFromFeed } from "../../_lib/newsletter-refresh.js";
 import {
   clearSchedule,
@@ -395,18 +396,14 @@ export async function probableStoryMatches(env, headline, blurb) {
   }
 }
 
-// Automatic category tagging is paused until the classifier is reworked and
-// verified (existing stored tags and explicit manual overrides are unaffected).
-// Country/region auto-tagging is already disabled in processPost().
-const AUTO_CATEGORY_TAGGING_ENABLED = false;
+// 1-week trial: classify both category (event-first) and region/country with
+// Cloudflare Workers AI (Qwen). Fails open so ingest is never blocked.
+// Existing items are never re-tagged; manual overrides are preserved.
+const AUTO_CATEGORY_TAGGING_ENABLED = true;
 
-// Weighted classifier for new items. It scores every canonical category on
-// headline + blurb (headline weighted double) and only assigns when the
-// winner clears a confidence margin; otherwise the story is "Other news".
-// Existing items are never re-tagged.
 export async function inferCategory(env, headline, blurb) {
   if (!AUTO_CATEGORY_TAGGING_ENABLED) return "";
-  const result = classifyCategory(headline, blurb);
+  const result = await classifyStoryWithQwen(env, headline, blurb);
   return result.category || "";
 }
 
@@ -732,8 +729,11 @@ export async function generateHeadline(env, blurb) {
 
 export async function ingestItem(env, request, { blurb, url, label, headline, postedBy, country, postedVia }) {
   const origin = new URL(request.url).origin;
-  const category = await inferCategory(env, headline, blurb) || undefined;
-  const resolvedCountry = country || undefined;
+  const classified = AUTO_CATEGORY_TAGGING_ENABLED
+    ? await classifyStoryWithQwen(env, headline, blurb)
+    : { category: "", country: "" };
+  const category = classified.category || undefined;
+  const resolvedCountry = country || classified.country || undefined;
   const ingestBody = {
     blurb,
     sourceName: label,
