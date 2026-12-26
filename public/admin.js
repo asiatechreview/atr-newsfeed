@@ -346,6 +346,7 @@ const els = {
   tabOps: document.querySelector("#tab-ops"),
   tabAnalytics: document.querySelector("#tab-analytics"),
   tabShared: document.querySelector("#tab-shared"),
+  tabQwen: document.querySelector("#tab-qwen"),
   tabNewsletter: document.querySelector("#tab-newsletter"),
   tabSponsors: document.querySelector("#tab-sponsors"),
   tabDashboard: document.querySelector("#tab-dashboard"),
@@ -377,6 +378,30 @@ const els = {
   opsView: document.querySelector("#ops-view"),
   analyticsView: document.querySelector("#analytics-view"),
   sharedView: document.querySelector("#shared-view"),
+  qwenView: document.querySelector("#qwen-view"),
+  qtOutletsBtn: document.querySelector("#qt-outlets-btn"),
+  qtOutletsMeta: document.querySelector("#qt-outlets-meta"),
+  qtOutletsStatus: document.querySelector("#qt-outlets-status"),
+  qtOutletsResults: document.querySelector("#qt-outlets-results"),
+  qtHeadlinesBtn: document.querySelector("#qt-headlines-btn"),
+  qtHeadlinesMeta: document.querySelector("#qt-headlines-meta"),
+  qtHeadlinesStatus: document.querySelector("#qt-headlines-status"),
+  qtHeadlinesResults: document.querySelector("#qt-headlines-results"),
+  qtTagsPending: document.querySelector("#qt-tags-pending"),
+  qtTagsPreviewBtn: document.querySelector("#qt-tags-preview-btn"),
+  qtTagsRunBtn: document.querySelector("#qt-tags-run-btn"),
+  qtTagsStopBtn: document.querySelector("#qt-tags-stop-btn"),
+  qtTagsStatus: document.querySelector("#qt-tags-status"),
+  qtTagsResults: document.querySelector("#qt-tags-results"),
+  qtRelatedSelect: document.querySelector("#qt-related-select"),
+  qtRelatedBtn: document.querySelector("#qt-related-btn"),
+  qtRelatedStatus: document.querySelector("#qt-related-status"),
+  qtRelatedResults: document.querySelector("#qt-related-results"),
+  qtDupHeadline: document.querySelector("#qt-dup-headline"),
+  qtDupBlurb: document.querySelector("#qt-dup-blurb"),
+  qtDupBtn: document.querySelector("#qt-dup-btn"),
+  qtDupStatus: document.querySelector("#qt-dup-status"),
+  qtDupResults: document.querySelector("#qt-dup-results"),
   newsletterView: document.querySelector("#newsletter-view"),
   sponsorsView: document.querySelector("#sponsors-view"),
   dashboardView: document.querySelector("#dashboard-view"),
@@ -543,6 +568,7 @@ function switchTab(name) {
   const ops = name === "ops";
   const analytics = name === "analytics";
   const shared = name === "shared";
+  const qwen = name === "qwen";
   const newsletter = name === "newsletter";
   const sponsors = name === "sponsors";
   const dashboard = name === "dashboard";
@@ -554,6 +580,7 @@ function switchTab(name) {
   els.opsView.hidden = !ops;
   els.analyticsView.hidden = !analytics;
   if (els.sharedView) els.sharedView.hidden = !shared;
+  if (els.qwenView) els.qwenView.hidden = !qwen;
   els.newsletterView.hidden = !newsletter;
   els.sponsorsView.hidden = !sponsors;
   els.dashboardView.hidden = !dashboard;
@@ -565,6 +592,7 @@ function switchTab(name) {
   els.tabOps.classList.toggle("active", ops);
   els.tabAnalytics.classList.toggle("active", analytics);
   if (els.tabShared) els.tabShared.classList.toggle("active", shared);
+  if (els.tabQwen) els.tabQwen.classList.toggle("active", qwen);
   els.tabNewsletter.classList.toggle("active", newsletter);
   els.tabSponsors.classList.toggle("active", sponsors);
   els.tabDashboard.classList.toggle("active", dashboard);
@@ -577,6 +605,7 @@ function switchTab(name) {
     ops: ["Ingest Log", "Automation and manual runs"],
     analytics: ["Analytics", "Traffic and engagement"],
     shared: ["Top Shared", "Most-shared stories from the public feed"],
+    qwen: ["Qwen Tools", "Test built-in Cloudflare Qwen cleanup & editorial helpers"],
     newsletter: ["Newsletter", "Homepage latest-post card"],
     sponsors: ["Sponsors", "Sponsor blurbs and placements"],
     dashboard: ["Dashboard", "Deploys, traffic and operational health"],
@@ -828,6 +857,20 @@ els.tabShared?.addEventListener("click", () => {
   switchTab("shared");
   loadTopShared();
 });
+els.tabQwen?.addEventListener("click", () => {
+  switchTab("qwen");
+  loadQwenToolsTab();
+});
+els.qtOutletsBtn?.addEventListener("click", () => runQtOutletsAudit());
+els.qtHeadlinesBtn?.addEventListener("click", () => runQtHeadlinesAudit());
+els.qtTagsPreviewBtn?.addEventListener("click", () => runQtTagsBackfill({ dryRun: true }));
+els.qtTagsRunBtn?.addEventListener("click", () => runQtTagsBackfill({ dryRun: false }));
+els.qtTagsStopBtn?.addEventListener("click", () => {
+  state.qtTagsAbort = true;
+  if (els.qtTagsStatus) els.qtTagsStatus.textContent = "Stopping after current batch…";
+});
+els.qtRelatedBtn?.addEventListener("click", () => runQtFindRelated());
+els.qtDupBtn?.addEventListener("click", () => runQtCheckDuplicates());
 els.tabNewsletter.addEventListener("click", () => switchTab("newsletter"));
 els.tabSponsors.addEventListener("click", () => switchTab("sponsors"));
 
@@ -4241,3 +4284,305 @@ bindCharCounter("#live-edit-blurb", "#live-edit-blurb-count", 300);
     if (els.form) els.form.requestSubmit();
   });
 })();
+
+/* ============ QWEN TOOLS TAB (DEMO) ============ */
+function qtSetStatus(el, text) {
+  if (!el) return;
+  el.hidden = !text;
+  el.textContent = text || "";
+}
+
+function qtClearResults(el) {
+  if (!el) return;
+  el.replaceChildren();
+  el.hidden = true;
+}
+
+function qtMakeRow({ title, meta, changed = false, actions = [] }) {
+  const row = document.createElement("div");
+  row.className = "backfill-row";
+
+  const titleEl = document.createElement("div");
+  titleEl.className = "backfill-row-title";
+  titleEl.textContent = title;
+  row.append(titleEl);
+
+  if (meta) {
+    const metaEl = document.createElement("div");
+    metaEl.className = changed ? "backfill-row-meta is-changed" : "backfill-row-meta";
+    metaEl.textContent = meta;
+    row.append(metaEl);
+  }
+
+  if (actions.length) {
+    const actionWrap = document.createElement("div");
+    actionWrap.className = "backfill-row-actions";
+    for (const act of actions) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = act.primary ? "btn btn-primary btn-sm" : "btn btn-ghost btn-sm";
+      btn.textContent = act.label;
+      btn.addEventListener("click", act.onClick);
+      actionWrap.append(btn);
+    }
+    row.append(actionWrap);
+  }
+
+  return row;
+}
+
+async function qtPost(payload) {
+  const res = await fetch("/api/admin/qwen-tools", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+function populateQtRelatedSelect() {
+  if (!els.qtRelatedSelect) return;
+  const prev = els.qtRelatedSelect.value;
+  els.qtRelatedSelect.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Choose a recent story…";
+  els.qtRelatedSelect.append(placeholder);
+
+  const recent = (Array.isArray(state.items) ? state.items : [])
+    .filter((item) => Number.isInteger(Number(item.id)) && Number(item.id) > 0 && item.status !== "removed")
+    .slice(0, 40);
+
+  for (const item of recent) {
+    const opt = document.createElement("option");
+    opt.value = String(item.id);
+    const label = String(item.headline || item.blurb || "").slice(0, 78);
+    opt.textContent = `#${item.id} · ${label}`;
+    els.qtRelatedSelect.append(opt);
+  }
+  if (prev) els.qtRelatedSelect.value = prev;
+}
+
+async function loadQwenToolsTab() {
+  populateQtRelatedSelect();
+  if (!els.qtTagsPending) return;
+  try {
+    const res = await fetch(`/api/admin/qwen-tools?days=45&_=${Date.now()}`, {
+      credentials: "same-origin",
+      headers: { accept: "application/json", "cache-control": "no-cache" }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.ok) {
+      els.qtTagsPending.textContent = `${data.empty_tags_pending} untagged`;
+    }
+  } catch {
+    // Non-blocking badge.
+  }
+}
+
+async function runQtOutletsAudit() {
+  if (!els.qtOutletsBtn) return;
+  els.qtOutletsBtn.disabled = true;
+  qtClearResults(els.qtOutletsResults);
+  qtSetStatus(els.qtOutletsStatus, "Scanning last 90 days for outlet label mismatches…");
+  try {
+    const data = await qtPost({ action: "audit_outlets", days: 90 });
+    if (els.qtOutletsMeta) els.qtOutletsMeta.textContent = `${data.checked} checked`;
+    const flagged = Array.isArray(data.flagged) ? data.flagged : [];
+    if (!flagged.length) {
+      qtSetStatus(els.qtOutletsStatus, `All clean — checked ${data.checked} items (${data.suspicious || 0} uncertain reviewed by Qwen), 0 mismatches flagged.`);
+      return;
+    }
+    qtSetStatus(els.qtOutletsStatus, `Flagged ${flagged.length} possible mismatch(es) out of ${data.checked} items.`);
+    els.qtOutletsResults.hidden = false;
+    for (const item of flagged) {
+      const meta = `${item.domain} · "${item.source_name}"${item.suggested_label ? ` → "${item.suggested_label}"` : ""} (${item.reason})`;
+      els.qtOutletsResults.append(qtMakeRow({
+        title: `#${item.id} · ${item.headline || "Untitled"}`,
+        meta,
+        changed: true,
+        actions: [{ label: "Edit item", onClick: () => openLiveEditor(item.id) }]
+      }));
+    }
+  } catch (err) {
+    qtSetStatus(els.qtOutletsStatus, `Error: ${err?.message || "Audit failed"}`);
+  } finally {
+    els.qtOutletsBtn.disabled = false;
+  }
+}
+
+async function runQtHeadlinesAudit() {
+  if (!els.qtHeadlinesBtn) return;
+  els.qtHeadlinesBtn.disabled = true;
+  qtClearResults(els.qtHeadlinesResults);
+  qtSetStatus(els.qtHeadlinesStatus, "Scanning newest 25 headlines with Qwen…");
+  try {
+    const data = await qtPost({ action: "audit_headlines", days: 30, limit: 25 });
+    if (els.qtHeadlinesMeta) els.qtHeadlinesMeta.textContent = `${data.checked} checked`;
+    const flagged = Array.isArray(data.flagged) ? data.flagged : [];
+    if (!flagged.length) {
+      qtSetStatus(els.qtHeadlinesStatus, `All good — checked ${data.checked} headlines, none flagged.`);
+      return;
+    }
+    qtSetStatus(els.qtHeadlinesStatus, `Flagged ${flagged.length} headline(s) for review.`);
+    els.qtHeadlinesResults.hidden = false;
+    for (const item of flagged) {
+      els.qtHeadlinesResults.append(qtMakeRow({
+        title: `#${item.id} · ${item.headline || "(empty)"}`,
+        meta: item.reason,
+        changed: true,
+        actions: [{ label: "Edit item", onClick: () => openLiveEditor(item.id) }]
+      }));
+    }
+  } catch (err) {
+    qtSetStatus(els.qtHeadlinesStatus, `Error: ${err?.message || "Audit failed"}`);
+  } finally {
+    els.qtHeadlinesBtn.disabled = false;
+  }
+}
+
+async function runQtTagsBackfill({ dryRun = true } = {}) {
+  if (state.qtTagsRunning) return;
+  state.qtTagsRunning = true;
+  state.qtTagsAbort = false;
+
+  if (els.qtTagsPreviewBtn) els.qtTagsPreviewBtn.disabled = true;
+  if (els.qtTagsRunBtn) els.qtTagsRunBtn.disabled = true;
+  if (els.qtTagsStopBtn) els.qtTagsStopBtn.hidden = dryRun;
+  qtClearResults(els.qtTagsResults);
+  qtSetStatus(els.qtTagsStatus, dryRun ? "Previewing 10 untagged items…" : "Tagging untagged items (last 45 days)…");
+
+  let processed = 0;
+  let updated = 0;
+  let skipIds = [];
+
+  try {
+    while (!state.qtTagsAbort) {
+      const data = await qtPost({ action: "backfill_tags", days: 45, limit: 10, dry_run: dryRun, skip_ids: skipIds });
+      processed += Number(data.processed || 0);
+      updated += Number(data.updated || 0);
+      if (Array.isArray(data.skip_ids) && data.skip_ids.length) {
+        skipIds = [...skipIds, ...data.skip_ids];
+      }
+
+      const rows = Array.isArray(data.results) ? data.results : [];
+      if (rows.length) {
+        els.qtTagsResults.hidden = false;
+        for (const r of rows) {
+          const tagText = r.tags?.length ? r.tags.join(", ") : "(no tags suggested)";
+          els.qtTagsResults.append(qtMakeRow({
+            title: `#${r.id} · ${r.headline || "Untitled"}`,
+            meta: `${dryRun ? "[preview] " : ""}${tagText}`,
+            changed: Boolean(r.changed)
+          }));
+        }
+      }
+
+      if (els.qtTagsPending && data.remaining != null) {
+        els.qtTagsPending.textContent = `${data.remaining} untagged`;
+      }
+      qtSetStatus(
+        els.qtTagsStatus,
+        dryRun
+          ? `Previewed ${processed} items (${data.remaining} remaining).`
+          : `Tagged ${updated} of ${processed} checked · ${data.remaining} remaining…`
+      );
+      if (dryRun || !data.processed || !data.remaining) break;
+    }
+    if (!dryRun) {
+      qtSetStatus(
+        els.qtTagsStatus,
+        state.qtTagsAbort
+          ? `Stopped. Tagged ${updated} of ${processed} checked.`
+          : `Done. Tagged ${updated} of ${processed} checked.`
+      );
+      if (typeof loadItems === "function") loadItems();
+    }
+  } catch (err) {
+    qtSetStatus(els.qtTagsStatus, `Error: ${err?.message || "Tag backfill failed"}`);
+  } finally {
+    state.qtTagsRunning = false;
+    state.qtTagsAbort = false;
+    if (els.qtTagsPreviewBtn) els.qtTagsPreviewBtn.disabled = false;
+    if (els.qtTagsRunBtn) els.qtTagsRunBtn.disabled = false;
+    if (els.qtTagsStopBtn) els.qtTagsStopBtn.hidden = true;
+  }
+}
+
+async function runQtFindRelated() {
+  const itemId = Number(els.qtRelatedSelect?.value || 0);
+  if (!itemId) {
+    qtSetStatus(els.qtRelatedStatus, "Choose a recent story first.");
+    return;
+  }
+  if (els.qtRelatedBtn) els.qtRelatedBtn.disabled = true;
+  qtClearResults(els.qtRelatedResults);
+  qtSetStatus(els.qtRelatedStatus, `Searching past 14 days for stories related to #${itemId}…`);
+  try {
+    const data = await qtPost({ action: "find_related", item_id: itemId, days: 14 });
+    const matches = Array.isArray(data.matches) ? data.matches : [];
+    if (!matches.length) {
+      qtSetStatus(els.qtRelatedStatus, `Checked ${data.checked || 0} earlier stories — no genuine follow-up/context match found.`);
+      return;
+    }
+    qtSetStatus(els.qtRelatedStatus, `Found ${matches.length} related story(ies) out of ${data.checked || 0} checked.`);
+    els.qtRelatedResults.hidden = false;
+    for (const m of matches) {
+      els.qtRelatedResults.append(qtMakeRow({
+        title: `#${m.id} · ${m.headline || "Untitled"}`,
+        meta: `${m.source_name || "Source"} · ${m.reason}`,
+        changed: true,
+        actions: [{
+          label: "Open context picker",
+          primary: true,
+          onClick: () => openLiveEditor(itemId, { focusLinks: true })
+        }]
+      }));
+    }
+  } catch (err) {
+    qtSetStatus(els.qtRelatedStatus, `Error: ${err?.message || "Related search failed"}`);
+  } finally {
+    if (els.qtRelatedBtn) els.qtRelatedBtn.disabled = false;
+  }
+}
+
+async function runQtCheckDuplicates() {
+  const headline = String(els.qtDupHeadline?.value || "").trim();
+  const blurb = String(els.qtDupBlurb?.value || "").trim();
+  if (!headline && !blurb) {
+    qtSetStatus(els.qtDupStatus, "Paste a headline or blurb to check.");
+    return;
+  }
+  if (els.qtDupBtn) els.qtDupBtn.disabled = true;
+  qtClearResults(els.qtDupResults);
+  qtSetStatus(els.qtDupStatus, "Checking last 40 published stories with Qwen…");
+  try {
+    const data = await qtPost({ action: "check_duplicates", headline, blurb });
+    const matches = Array.isArray(data.matches) ? data.matches : [];
+    if (!matches.length) {
+      qtSetStatus(els.qtDupStatus, `No semantic duplicates found among the last ${data.checked || 0} stories.`);
+      return;
+    }
+    qtSetStatus(els.qtDupStatus, `Found ${matches.length} possible duplicate(s) out of ${data.checked || 0} checked.`);
+    els.qtDupResults.hidden = false;
+    for (const m of matches) {
+      els.qtDupResults.append(qtMakeRow({
+        title: `#${m.id} · ${m.headline || "Untitled"}`,
+        meta: `${m.source_name || "Source"} · ${m.source_url || ""}`,
+        changed: true,
+        actions: [{ label: "Edit item", onClick: () => openLiveEditor(m.id) }]
+      }));
+    }
+  } catch (err) {
+    qtSetStatus(els.qtDupStatus, `Error: ${err?.message || "Duplicate check failed"}`);
+  } finally {
+    if (els.qtDupBtn) els.qtDupBtn.disabled = false;
+  }
+}
+

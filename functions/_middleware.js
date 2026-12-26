@@ -30,6 +30,7 @@ const DASHBOARD_PATHS = new Set([
   "/api/auth/users",
   "/api/admin/categories",
   "/api/admin/backfill-categories",
+  "/api/admin/qwen-tools",
   "/api/admin/sources",
   "/api/site-content/newsletter/refresh",
   "/api/ai-assist",
