@@ -66,6 +66,56 @@ export function normalizeReferrerHost(request) {
   }
 }
 
+export function classifyClientDims(request, url) {
+  const ua = String(request?.headers?.get("user-agent") || "");
+  const secMobile = String(request?.headers?.get("sec-ch-ua-mobile") || "").trim();
+
+  // Device
+  let device = "Desktop";
+  if (/iPad|Tablet|PlayBook|Silk|Kindle/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) {
+    device = "Tablet";
+  } else if (secMobile === "?1" || /iPhone|iPod|Android.*Mobile|Windows Phone|BlackBerry|IEMobile|Opera Mini|\bMobile\b/i.test(ua)) {
+    device = "Mobile";
+  }
+
+  // OS
+  let os = "Other";
+  if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS";
+  else if (/Android/i.test(ua)) os = "Android";
+  else if (/CrOS/i.test(ua)) os = "ChromeOS";
+  else if (/Macintosh|Mac OS X/i.test(ua)) os = "macOS";
+  else if (/Windows NT|Windows Phone/i.test(ua)) os = "Windows";
+  else if (/Linux/i.test(ua)) os = "Linux";
+
+  // Browser
+  let browser = "Other";
+  if (/Edg(?:A|iOS)?\//i.test(ua)) browser = "Edge";
+  else if (/OPR\/|Opera\//i.test(ua)) browser = "Opera";
+  else if (/SamsungBrowser\//i.test(ua)) browser = "Samsung Internet";
+  else if (/Firefox\/|FxiOS\//i.test(ua)) browser = "Firefox";
+  else if (/Chrome\/|CriOS\//i.test(ua)) browser = "Chrome";
+  else if (/Safari\//i.test(ua)) browser = "Safari";
+
+  // In-app webview vs regular browser
+  let app = "Direct Browser";
+  if (/Telegram/i.test(ua)) app = "Telegram";
+  else if (/LinkedInApp/i.test(ua)) app = "LinkedIn";
+  else if (/Instagram/i.test(ua)) app = "Instagram";
+  else if (/FBAN|FBAV|FB_IAB/i.test(ua)) app = "Facebook";
+  else if (/MicroMessenger/i.test(ua)) app = "WeChat";
+  else if (/\bLine\//i.test(ua)) app = "LINE";
+  else if (/Twitter|X-Client/i.test(ua)) app = "X / Twitter";
+
+  // Entry type
+  let entry = "Homepage";
+  const pathname = url?.pathname || "/";
+  if (pathname === "/share" || pathname === "/share.html") entry = "Share page";
+  else if (pathname === "/longform" || pathname.startsWith("/longform/")) entry = "Longform";
+  else if (url?.searchParams?.has("item")) entry = "Story link";
+
+  return { device, os, browser, app, entry };
+}
+
 export async function ensureTrafficTables(env) {
   const db = env?.ATR_FEED_DB;
   if (!db) return;
@@ -174,6 +224,18 @@ export async function recordTrafficHit({ env, request, response, url, kind, reso
            VALUES (?, 'referrer', ?, 1)
            ON CONFLICT(day, dim, value) DO UPDATE SET hits = hits + 1`
         ).bind(day, referrer)
+      );
+    }
+
+    const clientDims = classifyClientDims(request, url);
+    for (const [dim, value] of Object.entries(clientDims)) {
+      if (!value) continue;
+      statements.push(
+        db.prepare(
+          `INSERT INTO traffic_daily_dims (day, dim, value, hits)
+           VALUES (?, ?, ?, 1)
+           ON CONFLICT(day, dim, value) DO UPDATE SET hits = hits + 1`
+        ).bind(day, dim, value)
       );
     }
 
