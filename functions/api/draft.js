@@ -5,7 +5,7 @@ import { getActor } from "../_lib/admin-auth.js";
 // so rephrase quota stays separate from sorting, tagging, and Gemini Tools.
 
 const DEFAULT_REPHRASE_MODEL = "gemini-helium";
-const DRAFT_TIMEOUT_MS = 25000;
+const DRAFT_TIMEOUT_MS = 45000;
 
 function json(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -125,7 +125,8 @@ export async function onRequestPost({ env, request }) {
 
   const generationConfig = {
     temperature: 0.25,
-    maxOutputTokens: 512
+    maxOutputTokens: 512,
+    responseMimeType: "application/json"
   };
   if (model.toLowerCase().includes("helium")) {
     generationConfig.thinkingConfig = { thinkingLevel: "MINIMAL" };
