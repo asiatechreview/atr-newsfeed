@@ -1944,3 +1944,60 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
   border-color: var(--border-2);
   color: var(--text);
 }
+
+/* ============ QWEN BACKFILL CARD (CATEGORIES TAB) ============ */
+.card-sub {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.backfill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.backfill-status {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.backfill-results {
+  margin-top: 12px;
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.backfill-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.38;
+}
+.backfill-row:last-child {
+  border-bottom: 0;
+}
+.backfill-row-title {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.backfill-row-meta {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.backfill-row-meta.is-changed {
+  color: var(--success);
+}
