@@ -50,5 +50,6 @@ Shared engineering rules for any coding agent working on this repository (includ
 
 - `npm run check` passes cleanly.
 - Preview URL checked for the changed surface (plus `/api/health`, `/rss.xml`, `/feed.json`, `/api/v1`).
+- **All UX/UI modifications must work cleanly across three screens:** phone (`~390×844`), iPad 11-inch (`834×1194`), and desktop (`1280px+`) — zero horizontal overflow, readable text, and comfortable touch targets on phone and iPad.
 - On admin/auth changes: verify `/admin` and `/admin/ingest` return `404` on the public host and `401` when unauthenticated on protected write APIs (`/api/ingest`, `/api/gather`) on the Pages host.
 - See `ADMIN-DESIGN-GUIDE.md` for admin design tokens and UI guidelines.

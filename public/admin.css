@@ -1816,3 +1816,30 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
   font-size: 12px;
   color: var(--muted);
 }
+
+/* Comfortable touch targets on phone and iPad 11" */
+@media (max-width: 1024px) {
+  .btn-sm {
+    min-height: 36px;
+    padding: 0 12px;
+  }
+  .follows-picker-wrap > summary {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+  }
+  .follows-older-toggle {
+    min-height: 36px;
+  }
+  .follows-older-toggle input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+  }
+  .follows-current {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .follows-candidate {
+    gap: 8px;
+  }
+}
