@@ -15,7 +15,7 @@
   <script>
     document.documentElement.dataset.theme = "light";
   </script>
-  <link rel="stylesheet" href="/admin.css?v=20261226-qwen-backfill">
+  <link rel="stylesheet" href="/admin.css?v=20261226-qwen-tools">
 </head>
 <body class="logged-out">
   <div class="app">
@@ -67,6 +67,10 @@
         <button id="tab-shared" class="nav-item" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
           Top Shared
+        </button>
+        <button id="tab-qwen" class="nav-item" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z"/></svg>
+          Qwen Tools
         </button>
         <button id="tab-ops" class="nav-item" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="m7 13 3 3 3-3"/></svg>
@@ -743,6 +747,88 @@
           </div>
         </section>
 
+        <!-- ============ QWEN TOOLS (DEMO) ============ -->
+        <section id="qwen-view" hidden>
+          <div class="qwen-group-heading">1 · Data cleanup &amp; quality checks</div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">Audit outlet labels <small id="qt-outlets-meta">-</small></div>
+              </div>
+              <p class="card-sub">Checks recent published items for domain vs <code>[Source]</code> mismatches (like <code>ft.com</code> labeled “Microsoft”). Preview only — nothing changes automatically.</p>
+              <div class="backfill-actions">
+                <button id="qt-outlets-btn" class="btn btn-primary" type="button">Scan last 90d</button>
+              </div>
+              <p id="qt-outlets-status" class="backfill-status" hidden></p>
+              <div id="qt-outlets-results" class="backfill-results" hidden></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">Audit weak / truncated headlines <small id="qt-headlines-meta">-</small></div>
+              </div>
+              <p class="card-sub">Scans the newest 25 headlines for cut-off, vague, or mismatched titles. Flags them for quick manual editing.</p>
+              <div class="backfill-actions">
+                <button id="qt-headlines-btn" class="btn btn-primary" type="button">Scan newest 25</button>
+              </div>
+              <p id="qt-headlines-status" class="backfill-status" hidden></p>
+              <div id="qt-headlines-results" class="backfill-results" hidden></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Backfill topic tags <small id="qt-tags-pending">-</small></div>
+            </div>
+            <p class="card-sub">Suggests 2–4 clean topic tags (e.g. <code>China</code>, <code>Robotics</code>, <code>IPO</code>) for published items from the last 45 days that currently have no tags. Never overwrites existing tags.</p>
+            <div class="backfill-actions">
+              <button id="qt-tags-preview-btn" class="btn btn-ghost" type="button">Preview 10 (dry run)</button>
+              <button id="qt-tags-run-btn" class="btn btn-primary" type="button">Tag all (last 45d)</button>
+              <button id="qt-tags-stop-btn" class="btn btn-danger" type="button" hidden>Stop</button>
+            </div>
+            <p id="qt-tags-status" class="backfill-status" hidden></p>
+            <div id="qt-tags-results" class="backfill-results" hidden></div>
+          </div>
+
+          <div class="qwen-group-heading">2 · Editorial helpers</div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">Context link finder <small>past 14 days</small></div>
+              </div>
+              <p class="card-sub">Pick a recent story and ask Qwen to find same-event follow-ups or earlier chapters, even when wording differs.</p>
+              <div class="qwen-tool-form">
+                <select id="qt-related-select" class="input" aria-label="Choose a recent story">
+                  <option value="">Choose a recent story…</option>
+                </select>
+                <div class="backfill-actions">
+                  <button id="qt-related-btn" class="btn btn-primary" type="button">Find related</button>
+                </div>
+              </div>
+              <p id="qt-related-status" class="backfill-status" hidden></p>
+              <div id="qt-related-results" class="backfill-results" hidden></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">Semantic duplicate check <small>last 40 stories</small></div>
+              </div>
+              <p class="card-sub">Paste a draft headline and/or blurb to check whether the same event was already posted under different wording.</p>
+              <div class="qwen-tool-form">
+                <input id="qt-dup-headline" class="input" type="text" placeholder="Draft headline (optional)">
+                <textarea id="qt-dup-blurb" class="input qwen-tool-textarea" rows="3" placeholder="Paste draft blurb…"></textarea>
+                <div class="backfill-actions">
+                  <button id="qt-dup-btn" class="btn btn-primary" type="button">Check duplicates</button>
+                </div>
+              </div>
+              <p id="qt-dup-status" class="backfill-status" hidden></p>
+              <div id="qt-dup-results" class="backfill-results" hidden></div>
+            </div>
+          </div>
+        </section>
+
         <!-- ============ NEWSLETTER ============ -->
         <section id="newsletter-view" hidden>
           <div class="grid-2 newsletter-grid">
@@ -1100,6 +1186,6 @@
     <button id="mobile-refresh-button" type="button">Refresh</button>
   </nav>
 
-  <script src="/admin.js?v=20261226-qwen-backfill" defer></script>
+  <script src="/admin.js?v=20261226-qwen-tools" defer></script>
 </body>
 </html>

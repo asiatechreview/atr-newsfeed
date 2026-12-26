@@ -2001,3 +2001,41 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
 .backfill-row-meta.is-changed {
   color: var(--success);
 }
+
+/* ============ QWEN TOOLS TAB (DEMO) ============ */
+.qwen-group-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin: 18px 0 10px;
+}
+#qwen-view > .qwen-group-heading:first-child {
+  margin-top: 2px;
+}
+.qwen-tool-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qwen-tool-textarea {
+  height: auto;
+  min-height: 76px;
+  padding: 8px 10px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.backfill-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+#qwen-view code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: var(--surface-2);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
