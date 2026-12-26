@@ -2202,6 +2202,165 @@ function shortLinkDate(iso) {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+let contextPopoverEl = null;
+let contextPopoverLastFocus = null;
+let contextPopoverSeq = 0;
+
+function closeContextPopover() {
+  if (!contextPopoverEl || contextPopoverEl.hidden) return;
+  contextPopoverEl.hidden = true;
+  document.body.classList.remove("context-popover-open");
+  const prev = contextPopoverLastFocus;
+  contextPopoverLastFocus = null;
+  if (prev && typeof prev.focus === "function") {
+    try { prev.focus({ preventScroll: true }); } catch {}
+  }
+}
+
+function ensureContextPopover() {
+  if (contextPopoverEl) return contextPopoverEl;
+
+  const overlay = document.createElement("div");
+  overlay.className = "context-popover-backdrop";
+  overlay.hidden = true;
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-labelledby", "context-popover-title");
+
+  const card = document.createElement("div");
+  card.className = "context-popover-card";
+
+  const head = document.createElement("div");
+  head.className = "context-popover-head";
+
+  const meta = document.createElement("div");
+  meta.className = "context-popover-meta";
+
+  const closeIcon = document.createElement("button");
+  closeIcon.type = "button";
+  closeIcon.className = "context-popover-close";
+  closeIcon.setAttribute("aria-label", "Close context preview");
+  closeIcon.textContent = "×";
+  closeIcon.addEventListener("click", closeContextPopover);
+
+  head.append(meta, closeIcon);
+
+  const title = document.createElement("h3");
+  title.id = "context-popover-title";
+  title.className = "context-popover-title";
+
+  const blurb = document.createElement("p");
+  blurb.className = "context-popover-blurb";
+
+  const foot = document.createElement("div");
+  foot.className = "context-popover-foot";
+
+  const jumpBtn = document.createElement("button");
+  jumpBtn.type = "button";
+  jumpBtn.className = "context-popover-jump";
+  jumpBtn.textContent = "Jump to story";
+
+  const doneBtn = document.createElement("button");
+  doneBtn.type = "button";
+  doneBtn.className = "context-popover-done";
+  doneBtn.textContent = "Close";
+  doneBtn.addEventListener("click", closeContextPopover);
+
+  foot.append(jumpBtn, doneBtn);
+  card.append(head, title, blurb, foot);
+  overlay.append(card);
+
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) closeContextPopover();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && contextPopoverEl && !contextPopoverEl.hidden) {
+      closeContextPopover();
+    }
+  });
+
+  document.body.append(overlay);
+  contextPopoverEl = overlay;
+  contextPopoverEl._refs = { meta, closeIcon, title, blurb, jumpBtn };
+  return overlay;
+}
+
+function populateContextPopover(item, destKey) {
+  const overlay = ensureContextPopover();
+  const { meta, title, blurb, jumpBtn } = overlay._refs;
+
+  const datePart = item?.published_at ? formatDate(item.published_at) : "";
+  const timePart = item?.published_at ? formatTime(item.published_at) : "";
+  meta.textContent = [datePart, timePart].filter(Boolean).join(" · ");
+  title.textContent = item?.headline || "Related story";
+  blurb.replaceChildren();
+  if (item?.blurb) {
+    appendItemText(blurb, item);
+  }
+
+  jumpBtn.hidden = !destKey;
+  jumpBtn.onclick = () => {
+    closeContextPopover();
+    if (!destKey) return;
+    requestedItemId = destKey;
+    handleRequestedItem();
+  };
+}
+
+async function openContextPopover(target, triggerEl) {
+  const destKey = String(target?.link_key || target?.id || "").trim();
+  if (!destKey) return;
+
+  contextPopoverLastFocus = triggerEl || document.activeElement;
+  const overlay = ensureContextPopover();
+  const { meta, closeIcon, title, blurb, jumpBtn } = overlay._refs;
+  const seq = ++contextPopoverSeq;
+
+  const localItem = allItems.find(
+    (candidate) =>
+      String(candidate.id) === String(target.id) ||
+      (candidate.link_key && candidate.link_key.toLowerCase() === destKey.toLowerCase())
+  );
+
+  if (localItem) {
+    populateContextPopover(localItem, destKey);
+  } else {
+    meta.textContent = target?.published_at ? shortLinkDate(target.published_at) : "";
+    title.textContent = target?.headline || "Loading story…";
+    blurb.textContent = "Loading context…";
+    jumpBtn.hidden = false;
+    jumpBtn.onclick = () => {
+      closeContextPopover();
+      requestedItemId = destKey;
+      handleRequestedItem();
+    };
+  }
+
+  overlay.hidden = false;
+  document.body.classList.add("context-popover-open");
+  try { closeIcon.focus({ preventScroll: true }); } catch {}
+
+  if (localItem) return;
+
+  try {
+    const response = await fetch(`/api/v1/items/${encodeURIComponent(destKey)}`, {
+      headers: { Accept: "application/json" }
+    });
+    if (!response.ok) throw new Error("not found");
+    const payload = await response.json();
+    if (seq !== contextPopoverSeq || overlay.hidden) return;
+    const resolved = payload && (payload.raw_id || payload.id)
+      ? normalizeItem({ ...payload, id: payload.raw_id || payload.id })
+      : null;
+    if (!resolved) throw new Error("missing item");
+    populateContextPopover(resolved, destKey);
+  } catch {
+    if (seq !== contextPopoverSeq || overlay.hidden) return;
+    blurb.textContent = "Couldn't load this story preview. Use Jump to story to open it directly.";
+  }
+}
+
 function buildStoryLinkRow(prefix, target) {
   const row = document.createElement("div");
   row.className = "story-link-row";
@@ -2221,11 +2380,12 @@ function buildStoryLinkRow(prefix, target) {
   anchor.href = `/?item=${encodeURIComponent(destKey)}`;
   anchor.textContent = target.headline || `Story #${target.id}`;
   anchor.addEventListener("click", (event) => {
+    // Preserve cmd/ctrl/middle-click for opening in a new tab.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     if (!destKey) return;
-    requestedItemId = destKey;
-    handleRequestedItem();
+    openContextPopover(target, anchor);
   });
 
   row.append(arrow, kind, anchor);
