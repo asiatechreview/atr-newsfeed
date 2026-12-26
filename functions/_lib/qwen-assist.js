@@ -204,13 +204,14 @@ export function normalizeQwenCountry(raw) {
   return COUNTRY_LOOKUP.get(cleaned) || "";
 }
 
-// Classify both category (event-first) and region/country in a single Qwen JSON call.
-// Always fails open ({ category: "", country: "" }) so ingest is never blocked.
+// Classify category (event-first), region/country, and 2-4 topic tags in a single
+// Gemini JSON call. Always fails open ({ category: "", country: "", tags: [] })
+// so ingest is never blocked.
 export async function classifyStoryWithQwen(env, headline, blurb, { timeoutMs } = {}) {
   const catList = QWEN_CATEGORY_NAMES.join(", ");
   const countryList = QWEN_COUNTRY_NAMES.join(", ");
   const system = `You classify news items for ATR (Asia Tech Review), a daily Asia tech bulletin.
-Return ONLY a valid JSON object: {"category":"...","country":"..."}.
+Return ONLY a valid JSON object: {"category":"...","country":"...","tags":["...","..."]}.
 
 CATEGORY — pick exactly ONE from: ${catList}.
 Use EVENT-FIRST priority:
@@ -229,16 +230,26 @@ Pick the primary country or region where the story happens or where the main act
 - For broad multi-country Southeast Asia stories -> Southeast Asia; broader Asia -> Asia.
 - If genuinely unclear, return "" for country.
 
+TAGS — return 2 to 4 short, single-topic tags (max 2 words each, no phrases): include the country/region, key company, sector, or event type. Good: ["China","AI","DeepSeek","Funding"]. Bad: ["Open-weight models","Tech stocks"].
+
 Output ONLY the JSON object with no explanation.`;
 
   const user = `Headline: ${headline || "—"}\nBlurb: ${String(blurb || "").slice(0, 1200)}`;
-  const text = await runGemini(env, system, user, 256, timeoutMs);
+  const text = await runGemini(env, system, user, 320, timeoutMs);
   const parsed = extractJsonObject(text);
-  if (!parsed) return { category: "", country: "" };
+  if (!parsed) return { category: "", country: "", tags: [] };
+
+  const tags = Array.isArray(parsed.tags)
+    ? parsed.tags
+      .map((t) => String(t).trim())
+      .filter((t) => t && t.length <= 40)
+      .slice(0, 4)
+    : [];
 
   return {
     category: normalizeQwenCategory(parsed.category),
-    country: normalizeQwenCountry(parsed.country)
+    country: normalizeQwenCountry(parsed.country),
+    tags
   };
 }
 

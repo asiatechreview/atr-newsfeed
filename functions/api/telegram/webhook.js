@@ -729,19 +729,76 @@ export async function generateHeadline(env, blurb) {
   return result.ok ? result.headline : null;
 }
 
-export async function ingestItem(env, request, { blurb, url, label, headline, postedBy, country, postedVia }) {
+function mergeTags(rawTags, category, country) {
+  const out = [];
+  const seen = new Set();
+  const add = (value) => {
+    const clean = String(value || "").trim();
+    if (!clean || clean.length > 40) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
+  if (category && category !== "Other news") add(category);
+  if (country) add(country);
+  for (const tag of Array.isArray(rawTags) ? rawTags : []) {
+    add(tag);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+async function enrichPublishedItem(env, itemId, headline, blurb) {
+  if (!AUTO_CATEGORY_TAGGING_ENABLED || !env?.ATR_FEED_DB || !itemId) return;
+  try {
+    const classified = await classifyStoryWithQwen(env, headline, blurb, {
+      timeoutMs: TELEGRAM_AI_TIMEOUT_MS
+    });
+    const nextCategory = classified.category || "";
+    const nextCountry = classified.country || "";
+    const nextTags = mergeTags(classified.tags, nextCategory, nextCountry);
+    if (!nextCategory && !nextCountry && !nextTags.length) return;
+
+    const current = await env.ATR_FEED_DB.prepare(
+      `SELECT category, country, tags FROM feed_items WHERE id = ?`
+    ).bind(itemId).first();
+    if (!current) return;
+
+    const oldCategory = String(current.category || "").trim();
+    const oldCountry = String(current.country || "").trim();
+    const oldTagsRaw = String(current.tags || "").trim();
+    const needsCategory = !oldCategory || oldCategory.toLowerCase() === "other news";
+    const needsCountry = !oldCountry;
+    const needsTags = !oldTagsRaw || oldTagsRaw === "[]" || oldTagsRaw === "null";
+
+    const finalCategory = needsCategory && nextCategory ? nextCategory : (oldCategory || "Other news");
+    const finalCountry = needsCountry && nextCountry ? nextCountry : oldCountry;
+    const finalTags = needsTags && nextTags.length ? JSON.stringify(nextTags) : current.tags;
+
+    const changed =
+      (needsCategory && nextCategory && finalCategory !== oldCategory) ||
+      (needsCountry && nextCountry && finalCountry !== oldCountry) ||
+      (needsTags && nextTags.length > 0);
+    if (!changed) return;
+
+    await env.ATR_FEED_DB.prepare(
+      `UPDATE feed_items
+       SET category = ?, country = ?, tags = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+       WHERE id = ?`
+    ).bind(finalCategory, finalCountry, finalTags, itemId).run();
+  } catch {
+    // Fail open: enrichment must never break publishing.
+  }
+}
+
+export async function ingestItem(env, request, { blurb, url, label, headline, postedBy, country, postedVia, waitUntil }) {
   const origin = new URL(request.url).origin;
-  const classified = AUTO_CATEGORY_TAGGING_ENABLED
-    ? await classifyStoryWithQwen(env, headline, blurb, { timeoutMs: TELEGRAM_AI_TIMEOUT_MS })
-    : { category: "", country: "" };
-  const category = classified.category || undefined;
-  const resolvedCountry = country || classified.country || undefined;
   const ingestBody = {
     blurb,
     sourceName: label,
     sourceUrl: url,
-    category,
-    country: resolvedCountry,
+    country: country || undefined,
     tags: [],
     postedBy: postedBy || "telegram_rapid_transit",
     postedVia: postedVia || "telegram_rapid_transit",
@@ -762,10 +819,26 @@ export async function ingestItem(env, request, { blurb, url, label, headline, po
 
   if (response.ok) {
     const payload = await response.json().catch(() => ({}));
+    const item = payload?.item || null;
+    const duplicate = Boolean(payload?.duplicate);
+    if (!duplicate && item?.id && AUTO_CATEGORY_TAGGING_ENABLED) {
+      const enrichPromise = enrichPublishedItem(
+        env,
+        Number(item.id),
+        headline || item.headline || "",
+        blurb
+      );
+      if (typeof waitUntil === "function") {
+        waitUntil(enrichPromise);
+      } else {
+        // Fallback if caller did not pass waitUntil (e.g. direct unit invocation).
+        enrichPromise.catch(() => {});
+      }
+    }
     return {
       ok: true,
-      duplicate: Boolean(payload?.duplicate),
-      item: payload?.item || null
+      duplicate,
+      item
     };
   }
   return { ok: false, detail: (await response.text()).slice(0, 200), status: response.status };
@@ -880,11 +953,11 @@ async function processPost(env, request, chatId, url, blurb, label, replyTo = nu
   const entities = [{ type: "text_link", offset: labelOffset, length: label.length, url: deepLink }];
   await sendGroupMessage(env, chatId, visibleText, replyTo, entities);
 
-  const result = await ingestItem(env, request, { blurb, url, label, headline, postedBy });
+  const result = await ingestItem(env, request, { blurb, url, label, headline, postedBy, country, waitUntil });
   await sendIngestResult(env, chatId, result, headline);
 }
 
-async function processPendingTitle(env, request, chatId, message, pending) {
+async function processPendingTitle(env, request, chatId, message, pending, waitUntil = null) {
   // Human-supplied titles bypass the Qwen style gates (Sai/Jon rule):
   // the operator's editorial call stands. Only reject transport junk.
   const headline = cleanHeadlineOutput(message.text);
@@ -905,7 +978,8 @@ async function processPendingTitle(env, request, chatId, message, pending) {
     url: pending.url,
     label,
     headline,
-    postedBy: senderName(message)
+    postedBy: senderName(message),
+    waitUntil
   });
   await sendIngestResult(env, chatId, result, headline);
 }
@@ -1085,7 +1159,7 @@ async function handleManualSubstackCardRefresh(env, chatId, url, replyTo = null)
   }
 }
 
-export async function onRequestPost({ env, request }) {
+export async function onRequestPost({ env, request, waitUntil }) {
   // 1. Validate the webhook secret token (set via setWebhook secret_token).
   const secretHeader = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
   if (!env.TELEGRAM_WEBHOOK_SECRET || secretHeader !== env.TELEGRAM_WEBHOOK_SECRET) {
@@ -1181,7 +1255,9 @@ export async function onRequestPost({ env, request }) {
           message.message_id,
           senderName(message),
           pendingDuplicate.generated_headline || pendingDuplicate.supplied_headline || null,
-          true
+          true,
+          null,
+          waitUntil
         );
         return json({ ok: true });
       }
@@ -1234,7 +1310,8 @@ export async function onRequestPost({ env, request }) {
         senderName(message),
         pendingCountry.generated_headline || pendingCountry.supplied_headline || null,
         false,
-        country
+        country,
+        waitUntil
       );
       return json({ ok: true });
     }
@@ -1264,7 +1341,10 @@ export async function onRequestPost({ env, request }) {
       label,
       message.message_id,
       senderName(message),
-      pending.supplied_headline || null
+      pending.supplied_headline || null,
+      false,
+      null,
+      waitUntil
     );
 
     // If another unmapped publisher is queued, ask for the next label.

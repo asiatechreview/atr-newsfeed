@@ -28,7 +28,7 @@ function json(payload, status = 200) {
   });
 }
 
-export async function onRequestPost({ env, request }) {
+export async function onRequestPost({ env, request, waitUntil }) {
   const actor = await getActor(env, request);
   if (!actor) return json({ error: "Unauthorized" }, 401);
 
@@ -95,7 +95,8 @@ export async function onRequestPost({ env, request }) {
     label,
     headline,
     postedBy: actor === "automation" ? "admin_ingest" : actor,
-    postedVia: "admin_ingest"
+    postedVia: "admin_ingest",
+    waitUntil
   });
 
   if (!result.ok) {
