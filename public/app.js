@@ -2247,12 +2247,12 @@ function renderStoryLinks(itemNode, item) {
 
   for (const earlier of earlierList) {
     const dateLabel = shortLinkDate(earlier.published_at);
-    box.append(buildStoryLinkRow(dateLabel ? `Earlier (${dateLabel}):` : "Earlier:", earlier));
+    box.append(buildStoryLinkRow(dateLabel ? `${dateLabel}:` : "Context:", earlier));
   }
 
   for (const nextItem of followUps) {
     const dateLabel = shortLinkDate(nextItem.published_at);
-    box.append(buildStoryLinkRow(dateLabel ? `Follow-up (${dateLabel}):` : "Follow-up:", nextItem));
+    box.append(buildStoryLinkRow(dateLabel ? `Update, ${dateLabel}:` : "Update:", nextItem));
   }
 
   const blurb = itemMain.querySelector(".blurb");
