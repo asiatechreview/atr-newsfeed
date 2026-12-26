@@ -1926,17 +1926,89 @@ function itemMatchesTags(item, tagTerms) {
   return tagTerms.every((term) => itemTags.some((tag) => tag.includes(term)));
 }
 
+function normalizeSearchTextClient(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\bu\.s\.a\.?\b/g, "usa")
+    .replace(/\bu\.s\.(?=\s|[^a-z]|$)/g, "us")
+    .replace(/\bu\.k\.(?=\s|[^a-z]|$)/g, "uk")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function escapeSearchRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractSearchPhrases(textTerms) {
+  const joined = normalizeSearchTextClient(textTerms.join(" "));
+  const phrases = [];
+  const remainder = joined.replace(/"([^"]+)"/g, (_, phrase) => {
+    const cleaned = phrase.trim();
+    if (cleaned) phrases.push(cleaned);
+    return " ";
+  });
+  const words = remainder
+    .split(/\s+/)
+    .map((token) => token.replace(/^[,;:!?()[\]{}]+|[,;:!?()[\]{}]+$/g, ""))
+    .filter(Boolean);
+  return { phrases, words };
+}
+
+function scoreLocalSearchItem(item, phrases, words) {
+  const title = normalizeSearchTextClient(item.headline || "");
+  const blurb = normalizeSearchTextClient(item.blurb || "");
+  const meta = normalizeSearchTextClient([
+    item.source_name || "",
+    item.category || "",
+    formatDate(item.published_at),
+    ...(item.tags || [])
+  ].join(" "));
+  let score = 0;
+
+  for (const phrase of phrases) {
+    const pattern = phrase.split(/\s+/).filter(Boolean).map(escapeSearchRegex).join("\\s+");
+    const re = new RegExp(`(^|[^a-z0-9])${pattern}([^a-z0-9]|$)`, "i");
+    const inTitle = re.test(title);
+    const inBlurb = re.test(blurb);
+    const inMeta = re.test(meta);
+    if (!inTitle && !inBlurb && !inMeta) return -1;
+    if (inTitle) score += 18;
+    if (inBlurb) score += 7;
+    if (inMeta) score += 5;
+  }
+
+  for (const word of words) {
+    const exactRe = new RegExp(`(^|[^a-z0-9])${escapeSearchRegex(word)}([^a-z0-9]|$)`, "i");
+    const matchRe = word.length <= 3 ? exactRe : new RegExp(`(^|[^a-z0-9])${escapeSearchRegex(word)}`, "i");
+    const exactTitle = exactRe.test(title);
+    const matchTitle = exactTitle || (matchRe !== exactRe && matchRe.test(title));
+    const exactBlurb = exactRe.test(blurb);
+    const matchBlurb = exactBlurb || (matchRe !== exactRe && matchRe.test(blurb));
+    const matchMeta = matchRe.test(meta);
+    if (!matchTitle && !matchBlurb && !matchMeta) return -1;
+    if (exactTitle) score += 12;
+    else if (matchTitle) score += 8;
+    if (exactBlurb) score += 4;
+    else if (matchBlurb) score += 2;
+    if (matchMeta) score += 5;
+  }
+
+  return score;
+}
+
 function searchText(item) {
-  return [
+  return normalizeSearchTextClient([
     item.headline,
     item.blurb,
     item.source_name,
-    item.source_url,
     item.category,
     item.published_at,
     formatDate(item.published_at),
     ...(item.tags || [])
-  ].join(" ").toLowerCase();
+  ].join(" "));
 }
 
 function renderSearch(query, page = currentPage) {
@@ -1951,22 +2023,28 @@ function renderSearch(query, page = currentPage) {
   }
 
   const { tagTerms, textTerms } = parseSearchQuery(currentSearchQuery);
+  const { phrases, words } = extractSearchPhrases(textTerms);
 
-  // Instant local results over the loaded window (fast path).
-  const localItems = allItems.filter((item) => {
-    if (!itemMatchesTags(item, tagTerms)) return false;
-    if (!textTerms.length) return true;
-    const text = searchText(item);
-    return textTerms.every((term) => text.includes(term));
-  });
+  // Instant word-boundary ranked results over the loaded window (fast path).
+  const localItems = allItems
+    .filter((item) => itemMatchesTags(item, tagTerms))
+    .map((item) => ({
+      item,
+      score: (!phrases.length && !words.length) ? 0 : scoreLocalSearchItem(item, phrases, words),
+      time: new Date(item.published_at || 0).getTime() || 0
+    }))
+    .filter((entry) => entry.score >= 0)
+    .sort((a, b) => (b.score - a.score) || (b.time - a.time))
+    .map((entry) => entry.item);
+
   renderSearchResults(localItems, page, {
     message: localItems.length ? "No matching updates." : "Searching full archive…",
     state: localItems.length ? "done" : "loading"
   });
 
   // Full-archive search: the backend /api/v1/search covers every item (D1
-  // rows + static archive), so searches are not limited to the newest 500
-  // loaded client-side. Results replace the local ones when they arrive.
+  // rows + static archive) with word-boundary matching, relevance ranking,
+  // story links, and typo tolerance when zero exact matches exist.
   searchFullArchive(currentSearchQuery, tagTerms, textTerms, page);
 }
 
@@ -1991,13 +2069,14 @@ async function searchFullArchive(query, tagTerms, textTerms, page) {
     const archiveItems = (payload.items || [])
       .map((item) => normalizeItem({ ...item, id: item.raw_id || item.id }))
       .filter(Boolean)
-      .filter((item) => {
-        if (!itemMatchesTags(item, tagTerms)) return false;
-        if (!textTerms.length) return true;
-        const text = searchText(item);
-        return textTerms.every((term) => text.includes(term));
-      });
-    renderSearchResults(archiveItems, page, { state: "done" });
+      .filter((item) => itemMatchesTags(item, tagTerms));
+
+    renderSearchResults(archiveItems, page, {
+      state: "done",
+      fuzzy: Boolean(payload.fuzzy),
+      suggestion: payload.suggestion || null,
+      totalCount: Number.isFinite(Number(payload.total)) && !tagTerms.length ? Number(payload.total) : archiveItems.length
+    });
   } catch {
     // Only surface an error if the local fast path found nothing and the
     // loading state is still on screen; otherwise local results stand.
@@ -2012,7 +2091,13 @@ async function searchFullArchive(query, tagTerms, textTerms, page) {
 }
 
 function renderSearchResults(searchItems, page, options = {}) {
-  const { message = "No matching updates.", state = "done" } = options;
+  const {
+    message = "No matching updates.",
+    state = "done",
+    fuzzy = false,
+    suggestion = null,
+    totalCount = searchItems.length
+  } = options;
   const totalPages = Math.max(1, Math.ceil(searchItems.length / ITEMS_PER_PAGE));
   currentPage = Math.min(Math.max(1, page), totalPages);
   updateFeedUrl({ query: currentSearchQuery, page: currentPage });
@@ -2040,6 +2125,16 @@ function renderSearchResults(searchItems, page, options = {}) {
     renderPagination(0);
     return;
   }
+
+  const summary = document.createElement("p");
+  summary.className = "search-summary";
+  const countLabel = `${totalCount} ${totalCount === 1 ? "result" : "results"}`;
+  if (fuzzy && suggestion) {
+    summary.textContent = `No exact matches for “${currentSearchQuery}” — showing ${countLabel} for “${suggestion}”.`;
+  } else {
+    summary.textContent = `${countLabel} for “${currentSearchQuery}”`;
+  }
+  feed.appendChild(summary);
 
   renderItems(pageItems);
   renderPagination(searchItems.length);

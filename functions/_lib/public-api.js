@@ -1,3 +1,5 @@
+import { rankSearchItems } from "./search.js";
+
 export const SITE_NAME = "Asia Tech Review Bulletin";
 export const SITE_URL = "https://bulletin.asiatechreview.com";
 export const API_BASE_PATH = "/api/v1";
@@ -69,7 +71,7 @@ export function toPublicItem(item) {
   const publishedAt = validDate(item.published_at);
   const tags = normalizeTags(item.tags, category);
 
-  return {
+  const result = {
     type: "bulletin_item",
     id: publicId(rawId),
     raw_id: rawId,
@@ -94,6 +96,16 @@ export function toPublicItem(item) {
       rss: `${SITE_URL}/rss.xml`
     }
   };
+
+  if (item.earlier_stories !== undefined || item.follow_ups !== undefined || item.follows_item_id !== undefined) {
+    result.follows_item_id = item.follows_item_id != null && item.follows_item_id !== "" ? Number(item.follows_item_id) : null;
+    result.earlier_story_ids = Array.isArray(item.earlier_story_ids) ? item.earlier_story_ids : [];
+    result.earlier_stories = Array.isArray(item.earlier_stories) ? item.earlier_stories : [];
+    result.earlier_story = item.earlier_story || null;
+    result.follow_ups = Array.isArray(item.follow_ups) ? item.follow_ups : [];
+  }
+
+  return result;
 }
 
 export function publicId(rawId) {
@@ -106,32 +118,21 @@ export function stripPublicId(id) {
 }
 
 export function filterItems(items, options = {}) {
-  const query = clean(options.query).toLowerCase();
+  const query = clean(options.query);
   const category = clean(options.category).toLowerCase();
   const tag = clean(options.tag).toLowerCase();
-  // Split into terms so multi-word queries match every word anywhere in the
-  // item (AND semantics), matching the site's own search behaviour. A
-  // single-term query behaves exactly as before.
-  const terms = query.split(/\s+/).filter(Boolean);
+  const sort = options.sort === "date" ? "date" : "relevance";
 
-  return items.filter((item) => {
+  const prefiltered = items.filter((item) => {
     if (category && clean(item.category).toLowerCase() !== category) return false;
 
     const itemTags = (Array.isArray(item.tags) ? item.tags : []).map((value) => clean(value).toLowerCase());
     if (tag && !itemTags.some((value) => value.includes(tag))) return false;
-    if (!terms.length) return true;
-
-    const haystack = [
-      item.title,
-      item.blurb,
-      item.source_name,
-      item.source_url,
-      item.category,
-      ...itemTags
-    ].map((value) => clean(value).toLowerCase());
-
-    return terms.every((term) => haystack.some((value) => value.includes(term)));
+    return true;
   });
+
+  if (!query) return prefiltered;
+  return rankSearchItems(prefiltered, query, { sort });
 }
 
 export function summarizeCollection(items, request, limit, total = items.length, offset = 0) {

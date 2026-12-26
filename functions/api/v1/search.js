@@ -1,4 +1,6 @@
 import { clampLimit, filterItems, json, summarizeCollection, toPublicItem } from "../../_lib/public-api.js";
+import { findFuzzyMatches, parseSearchTerms } from "../../_lib/search.js";
+import { attachStoryLinks, ensureStoryLinksSchema } from "../../_lib/story-links.js";
 import {
   balanceArchiveDates,
   loadSheetItems,
@@ -8,14 +10,15 @@ import {
   withHeadlines
 } from "../items.js";
 
-const SEARCH_LIMIT = 1000;
-const SELECT = "id, headline, blurb, source_name, source_url, category, tags, telegram_message_id, published_at, created_at, link_key";
+const SEARCH_LIMIT = 5000;
+const SELECT = "id, headline, blurb, source_name, source_url, category, country, tags, telegram_message_id, published_at, created_at, link_key, follows_item_id";
 
 export async function onRequestGet({ env, request }) {
   const url = new URL(request.url);
   const query = url.searchParams.get("q");
   const category = url.searchParams.get("category");
   const tag = url.searchParams.get("tag");
+  const sort = url.searchParams.get("sort") === "date" ? "date" : "relevance";
   const limit = clampLimit(url.searchParams.get("limit"));
   const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
 
@@ -26,82 +29,99 @@ export async function onRequestGet({ env, request }) {
     }, 400, 60);
   }
 
-  // Fast path: one direct D1 query over published items. The previous
-  // implementation paged through /api/items via internal HTTP fetches, which
-  // ran the full pipeline (migrations, static merge, date balancing) once per
-  // page and took seconds on the full archive.
-  let d1Items = [];
-  let d1Total = 0;
-  if (env?.ATR_FEED_DB) {
-    const params = ["published"];
-    const where = ["status = ?"];
-    let sql = `SELECT ${SELECT} FROM feed_items WHERE status = ?`;
-    if (category) {
-      where.push("category = ?");
-      params.push(category);
-    }
-    if (tag) {
-      where.push("LOWER(COALESCE(tags, '') || ',' || COALESCE(category, '')) LIKE ?");
-      params.push(`%${tag.toLowerCase()}%`);
-    }
-    for (const term of String(query || "").toLowerCase().split(/\s+/).filter(Boolean)) {
-      where.push(`(
-        LOWER(COALESCE(headline, '')) LIKE ?
-        OR LOWER(COALESCE(blurb, '')) LIKE ?
-        OR LOWER(COALESCE(source_name, '')) LIKE ?
-        OR LOWER(COALESCE(source_url, '')) LIKE ?
-        OR LOWER(COALESCE(category, '')) LIKE ?
-        OR LOWER(COALESCE(tags, '')) LIKE ?
-      )`);
-      for (let i = 0; i < 6; i += 1) params.push(`%${term}%`);
-    }
-    sql = `SELECT ${SELECT} FROM feed_items WHERE ${where.join(" AND ")}`;
-    sql += " ORDER BY published_at DESC, id DESC LIMIT ?";
-    params.push(SEARCH_LIMIT);
+  const parsed = parseSearchTerms(query || "");
 
-    try {
-      const result = await env.ATR_FEED_DB.prepare(sql).bind(...params).all();
-      d1Items = result.results || [];
-      const countSql = `SELECT COUNT(*) AS count FROM feed_items WHERE ${where.join(" AND ")}`;
-      const countParams = params.slice(0, -1);
-      const countRow = await env.ATR_FEED_DB.prepare(countSql).bind(...countParams).first();
-      d1Total = Number(countRow?.count) || d1Items.length;
-    } catch (error) {
-      d1Items = [];
-      d1Total = 0;
+  let d1Items = [];
+  if (env?.ATR_FEED_DB) {
+    await ensureStoryLinksSchema(env);
+    d1Items = await queryD1Published(env, { category, tag, sqlTerms: parsed.sqlTerms });
+    await attachStoryLinks(env, d1Items);
+  }
+
+  let publicItems = buildPublicItems(d1Items, category);
+  if (!publicItems.length) {
+    const sheetItems = await loadSheetItems({ category });
+    publicItems = withHeadlines(sheetItems).map(toPublicItem);
+  }
+
+  let filtered = filterItems(publicItems, { query, category, tag, sort });
+  let fuzzy = false;
+  let suggestion = null;
+
+  // Typo-tolerance fallback: only fires when strict word-boundary search finds
+  // zero matches and the query contains at least one word of length >= 4.
+  if (!filtered.length && parsed.words.some((w) => w.length >= 4) && !parsed.phrases.length) {
+    let corpusD1 = [];
+    if (env?.ATR_FEED_DB) {
+      corpusD1 = await queryD1Published(env, { category, tag, sqlTerms: [] });
+      await attachStoryLinks(env, corpusD1);
+    }
+    const corpusItems = buildPublicItems(corpusD1, category);
+    const corpusFilteredByTag = filterItems(corpusItems, { category, tag });
+    const fuzzyResult = findFuzzyMatches(corpusFilteredByTag, query, { sort });
+    if (fuzzyResult.items.length) {
+      filtered = fuzzyResult.items;
+      fuzzy = true;
+      suggestion = fuzzyResult.suggestion;
     }
   }
 
-  // Static archive items (md-*, html-*, manual-telegram-*) live in code.
-  // Drop any static item whose source_url already exists in D1, matching the
-  // dedupe rule in /api/items so stale originals never surface.
+  return json({
+    ...summarizeCollection(filtered.slice(offset, offset + limit), request, limit, filtered.length, offset),
+    query,
+    tag,
+    sort,
+    fuzzy,
+    suggestion
+  });
+}
+
+async function queryD1Published(env, { category, tag, sqlTerms }) {
+  const params = ["published"];
+  const where = ["status = ?"];
+  if (category) {
+    where.push("category = ?");
+    params.push(category);
+  }
+  if (tag) {
+    where.push("LOWER(COALESCE(tags, '') || ',' || COALESCE(category, '')) LIKE ?");
+    params.push(`%${tag.toLowerCase()}%`);
+  }
+  // Broad SQL pre-filter over text columns only (excludes noisy source_url);
+  // exact word boundaries and headline-first ranking happen in JS below.
+  for (const term of sqlTerms) {
+    const useDotStrip = term === "us" || term === "uk" || term === "usa";
+    const normCol = (col) => useDotStrip
+      ? `REPLACE(LOWER(COALESCE(${col}, '')), '.', '')`
+      : `LOWER(COALESCE(${col}, ''))`;
+    where.push(`(
+      ${normCol("headline")} LIKE ?
+      OR ${normCol("blurb")} LIKE ?
+      OR ${normCol("source_name")} LIKE ?
+      OR ${normCol("country")} LIKE ?
+      OR ${normCol("category")} LIKE ?
+      OR ${normCol("tags")} LIKE ?
+    )`);
+    for (let i = 0; i < 6; i += 1) params.push(`%${term}%`);
+  }
+
+  const sql = `SELECT ${SELECT} FROM feed_items WHERE ${where.join(" AND ")} ORDER BY published_at DESC, id DESC LIMIT ?`;
+  params.push(SEARCH_LIMIT);
+
+  try {
+    const result = await env.ATR_FEED_DB.prepare(sql).bind(...params).all();
+    return result.results || [];
+  } catch {
+    return [];
+  }
+}
+
+function buildPublicItems(d1Items, category) {
   const d1SourceUrls = new Set(d1Items.map((d1) => String(d1.source_url || "").toLowerCase()).filter(Boolean));
   const staticItems = loadStaticItems({ limit: SEARCH_LIMIT, category }).filter((item) => {
     if (!item?.source_url) return true;
-    const url = String(item.source_url).toLowerCase();
-    return !d1SourceUrls.has(url);
+    return !d1SourceUrls.has(String(item.source_url).toLowerCase());
   });
-
   const merged = balanceArchiveDates(rebalanceJulyArchiveDates(mergeItems(d1Items, staticItems)));
-
-  let publicItems;
-  if (merged.length) {
-    publicItems = withHeadlines(merged);
-  } else {
-    // Fallback mirrors /api/items: the sheet CSV when D1 and static are empty.
-    const sheetItems = await loadSheetItems({ category });
-    publicItems = withHeadlines(sheetItems);
-  }
-
-  const filtered = filterItems(publicItems.map(toPublicItem), {
-    query,
-    category,
-    tag
-  });
-
-  return json({
-    ...summarizeCollection(filtered.slice(offset, offset + limit), request, limit, Math.max(filtered.length, d1Total), offset),
-    query,
-    tag
-  });
+  return merged.length ? withHeadlines(merged).map(toPublicItem) : [];
 }
