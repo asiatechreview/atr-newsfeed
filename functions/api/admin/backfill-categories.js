@@ -45,14 +45,19 @@ function sanitizeSkipIds(raw) {
     .slice(0, 500);
 }
 
+const PENDING_WHERE = `status = 'published'
+  AND published_at >= ?
+  AND (
+    category IS NULL OR trim(category) = '' OR lower(trim(category)) = 'other news'
+    OR country IS NULL OR trim(country) = ''
+  )`;
+
 async function countPending(db, cutoff, skipIds = []) {
   if (!skipIds.length) {
     const row = await db.prepare(
       `SELECT COUNT(*) AS c
        FROM feed_items
-       WHERE status = 'published'
-         AND published_at >= ?
-         AND (category IS NULL OR trim(category) = '' OR lower(trim(category)) = 'other news')`
+       WHERE ${PENDING_WHERE}`
     ).bind(cutoff).first();
     return Number(row?.c || 0);
   }
@@ -60,9 +65,7 @@ async function countPending(db, cutoff, skipIds = []) {
   const row = await db.prepare(
     `SELECT COUNT(*) AS c
      FROM feed_items
-     WHERE status = 'published'
-       AND published_at >= ?
-       AND (category IS NULL OR trim(category) = '' OR lower(trim(category)) = 'other news')
+     WHERE ${PENDING_WHERE}
        AND id NOT IN (${placeholders})`
   ).bind(cutoff, ...skipIds).first();
   return Number(row?.c || 0);
@@ -113,9 +116,7 @@ export async function onRequestPost({ env, request }) {
       const res = await db.prepare(
         `SELECT id, headline, blurb, category, country, published_at
          FROM feed_items
-         WHERE status = 'published'
-           AND published_at >= ?
-           AND (category IS NULL OR trim(category) = '' OR lower(trim(category)) = 'other news')
+         WHERE ${PENDING_WHERE}
          ORDER BY published_at DESC, id DESC
          LIMIT ? OFFSET ?`
       ).bind(cutoff, limit, offset).all();
@@ -125,9 +126,7 @@ export async function onRequestPost({ env, request }) {
       const res = await db.prepare(
         `SELECT id, headline, blurb, category, country, published_at
          FROM feed_items
-         WHERE status = 'published'
-           AND published_at >= ?
-           AND (category IS NULL OR trim(category) = '' OR lower(trim(category)) = 'other news')
+         WHERE ${PENDING_WHERE}
            AND id NOT IN (${placeholders})
          ORDER BY published_at DESC, id DESC
          LIMIT ?`
@@ -137,9 +136,7 @@ export async function onRequestPost({ env, request }) {
       const res = await db.prepare(
         `SELECT id, headline, blurb, category, country, published_at
          FROM feed_items
-         WHERE status = 'published'
-           AND published_at >= ?
-           AND (category IS NULL OR trim(category) = '' OR lower(trim(category)) = 'other news')
+         WHERE ${PENDING_WHERE}
          ORDER BY published_at DESC, id DESC
          LIMIT ?`
       ).bind(cutoff, limit).all();
@@ -154,11 +151,13 @@ export async function onRequestPost({ env, request }) {
       const id = Number(row.id);
       const oldCategory = String(row.category || "Other news").trim() || "Other news";
       const oldCountry = String(row.country || "").trim();
+      const needsCategory = !row.category || !String(row.category).trim() || oldCategory.toLowerCase() === "other news";
+      const needsCountry = !oldCountry;
       const classified = await classifyStoryWithQwen(env, row.headline || "", row.blurb || "");
-      const nextCategory = classified.category && classified.category !== "Other news"
+      const nextCategory = needsCategory && classified.category && classified.category !== "Other news"
         ? classified.category
         : "";
-      const nextCountry = !oldCountry && classified.country ? classified.country : "";
+      const nextCountry = needsCountry && classified.country ? classified.country : "";
 
       let changed = false;
       if (!dryRun && (nextCategory || nextCountry)) {
@@ -173,7 +172,9 @@ export async function onRequestPost({ env, request }) {
         updated += 1;
       }
 
-      if (!nextCategory) {
+      // Skip in subsequent batches if Qwen couldn't resolve remaining missing field(s)
+      // (prevents looping forever on items that stay in "Other news").
+      if ((needsCategory && !nextCategory) || (needsCountry && !nextCountry) || (!nextCategory && !nextCountry)) {
         newlySkippedIds.push(id);
       }
 
