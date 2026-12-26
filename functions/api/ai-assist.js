@@ -12,7 +12,7 @@
 
 import { isAdmin, isValidBearer } from "../_lib/admin-auth.js";
 import {
-  runQwen,
+  hasGeminiKey,
   suggestHeadline,
   suggestCategory,
   suggestTags,
@@ -90,6 +90,10 @@ async function handle({ env, request }) {
 
   if (!action) {
     return json({ error: "action is required (suggest_headline, suggest_category, suggest_tags, tighten_blurb, check_duplicates)" }, 400);
+  }
+
+  if (!hasGeminiKey(env)) {
+    return json({ error: "GEMINI_API_KEY is not configured in Cloudflare Pages." }, 503);
   }
 
   try {

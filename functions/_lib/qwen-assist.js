@@ -1,12 +1,12 @@
-// qwen-assist.js — shared Qwen (Workers AI) helpers for admin AI-assist.
+// ai-assist backend — powered by Google Gemini (default: gemini-helium) with
+// minimal thinking level to stay fast and inside the free tier.
 //
-// Used by /api/ai-assist. Same model and call pattern as the Rapid Transit
-// webhook headline generator, kept here so admin features do not duplicate
-// the fetch logic. All calls are advisory: the human approves before any
-// value is written.
+// Used by /api/ai-assist, /api/admin/qwen-tools, /api/admin/backfill-categories,
+// and the Rapid Transit Telegram webhook. Exported function names keep their
+// legacy `runQwen` / `classifyStoryWithQwen` aliases so imports stay stable.
 
-const QWEN_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
-const AI_ASSIST_TIMEOUT_MS = 30000;
+const DEFAULT_GEMINI_MODEL = "gemini-helium";
+const AI_ASSIST_TIMEOUT_MS = 45000;
 
 // Canonical category list for the suggest-category prompt. Mirrors
 // SEED_CATEGORIES names plus the standard fallback. Kept in sync with the
@@ -19,6 +19,14 @@ const CATEGORY_NAMES = [
   "Startups", "Apps", "Other news"
 ];
 
+export function hasGeminiKey(env) {
+  return Boolean(String(env?.GEMINI_API_KEY || "").trim());
+}
+
+export function getGeminiModel(env) {
+  return String(env?.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+}
+
 function json(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -29,30 +37,36 @@ function json(payload, status = 200) {
   });
 }
 
-// Run one Qwen completion. Returns the trimmed text or null on any failure.
-export async function runQwen(env, systemPrompt, userContent, maxTokens = 200) {
-  const account = env?.WORKERS_AI_ACCOUNT_ID;
-  const token = env?.WORKERS_AI_TOKEN;
-  if (!account || !token) return null;
+// Run one Gemini completion. Returns the trimmed text or null on any failure.
+export async function runGemini(env, systemPrompt, userContent, maxTokens = 512) {
+  const apiKey = String(env?.GEMINI_API_KEY || "").trim();
+  if (!apiKey) return null;
 
+  const model = getGeminiModel(env);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_ASSIST_TIMEOUT_MS);
   try {
+    const generationConfig = {
+      temperature: 0.2,
+      maxOutputTokens: Math.max(Number(maxTokens) || 512, 256)
+    };
+    if (model.toLowerCase().includes("helium")) {
+      generationConfig.thinkingConfig = { thinkingLevel: "MINIMAL" };
+    }
+
     const body = JSON.stringify({
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userContent }
-      ],
-      max_tokens: maxTokens,
-      temperature: 0.3
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: "user", parts: [{ text: userContent }] }],
+      generationConfig
     });
+
     const response = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${QWEN_MODEL}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${token}`
+          "x-goog-api-key": apiKey
         },
         body,
         signal: controller.signal
@@ -60,22 +74,23 @@ export async function runQwen(env, systemPrompt, userContent, maxTokens = 200) {
     );
     if (!response.ok) return null;
     const payload = await response.json();
-    const result = payload?.result || {};
-    const choices = result.choices || [];
-    let text = choices.length ? choices[0].message?.content : result.response;
-    // This Workers AI model returns structured output as a parsed object or
-    // array (e.g. a JSON array for tags), not a JSON string. String() would
-    // destroy it ("a,b" or "[object Object]"), so serialise it back so the
-    // JSON extractors below can parse it.
-    if (text && typeof text === "object") {
-      text = JSON.stringify(text);
-    }
-    return String(text || "").trim() || null;
+    const parts = payload?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter((p) => typeof p?.text === "string" && !p.thought)
+      .map((p) => p.text)
+      .join("")
+      .trim();
+    return text || null;
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Backwards-compatible alias used across existing endpoints.
+export async function runQwen(env, systemPrompt, userContent, maxTokens = 512) {
+  return runGemini(env, systemPrompt, userContent, maxTokens);
 }
 
 // Pull a JSON array out of a model response that may contain prose around it.
@@ -252,9 +267,87 @@ export async function checkSemanticDuplicates(env, headline, blurb, candidates) 
     .join("\n");
   const system = `You detect duplicate news stories for ATR (Asia Tech Review). A duplicate means the same underlying story: same company/person/country AND same event (a raise, an earnings report, an acquisition, a launch, a regulatory action). Different outlets covering the same story are duplicates. Similar but genuinely different events are not. The new story is listed first as NEW. Output ONLY a JSON array of the candidate ids that are the same story as NEW. Empty array if none.`;
   const user = `NEW: ${headline || "—"} | ${blurb || ""}\n\nCANDIDATES:\n${lines}`;
-  const text = await runQwen(env, system, user, 120);
+  const text = await runGemini(env, system, user, 384);
   const ids = extractJsonArray(text)
     .map((id) => String(id))
     .filter((id) => candidates.some((c) => String(c.id) === id));
   return ids;
+}
+
+// Batched category + country classification (one Gemini call for up to 15 items).
+// Returns Map<number, { category: string, country: string }>.
+export async function classifyStoriesBatch(env, items) {
+  const resultMap = new Map();
+  if (!Array.isArray(items) || !items.length) return resultMap;
+
+  const catList = QWEN_CATEGORY_NAMES.join(", ");
+  const countryList = QWEN_COUNTRY_NAMES.join(", ");
+  const system = `You classify news items for ATR (Asia Tech Review), a daily Asia tech bulletin.
+Return ONLY a valid JSON array with one object per item: [{"id":123,"category":"...","country":"..."}].
+
+CATEGORY — pick exactly ONE from: ${catList}.
+Use EVENT-FIRST priority:
+1. Financial results, profit, loss, revenue, or guidance -> Earnings.
+2. Startup/company raising capital (seed, Series A-Z, funding round) -> Funding.
+3. M&A, buyout, merger, acquisition, stake, or divestment -> Deals.
+4. IPO, listing, stock move, valuation, or market selloff/rally -> Markets.
+5. Government action, regulation, export controls/curbs, subsidies, antitrust, bans, tax probe, or law -> Policy.
+6. Hack, breach, ransomware, cyberattack, or security flaw -> Cybersecurity.
+7. Otherwise pick the primary sector/topic: AI, Chips, Cloud, Robotics, EVs & Mobility, Hardware, E-commerce, Fintech, Crypto, Energy, Biotech & Health, Space, Telecoms, or Gaming & Media.
+8. Only use "Other news" if nothing fits.
+
+COUNTRY / REGION — pick exactly ONE from: ${countryList}.
+Pick the primary country or region where the story happens or where the main actor/regulator is based. Do NOT pick a country merely mentioned in passing.
+- Policy/action stories: pick the regulator/government taking action.
+- Multi-country Southeast Asia -> Southeast Asia; broader Asia -> Asia.
+- If genuinely unclear, return "" for country.
+
+Output ONLY the JSON array with no explanation.`;
+
+  const lines = items
+    .map((item) => `ID:${item.id} | HEADLINE: ${item.headline || "—"} | BLURB: ${String(item.blurb || "").slice(0, 420)}`)
+    .join("\n");
+
+  const text = await runGemini(env, system, lines, Math.min(2048, 256 + items.length * 100));
+  const parsed = extractJsonArray(text);
+  for (const entry of parsed) {
+    const id = Number(entry?.id);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    resultMap.set(id, {
+      category: normalizeQwenCategory(entry?.category),
+      country: normalizeQwenCountry(entry?.country)
+    });
+  }
+  return resultMap;
+}
+
+// Batched topic tag suggestions (one Gemini call for up to 15 items).
+// Returns Map<number, string[]> (each item gets 2-4 concise tags).
+export async function suggestTagsBatch(env, items) {
+  const resultMap = new Map();
+  if (!Array.isArray(items) || !items.length) return resultMap;
+
+  const system = `You suggest topic tags for ATR (Asia Tech Review) bulletin items.
+Rules: tags are short, single-topic words only (max two words, no phrases or descriptive clauses). Suggest 2-4 tags per item: country/region, company, sector, event type.
+Good: China, AI, Earnings, IPO, DeepSeek, Semiconductors, South Korea, SK Hynix.
+Bad: "Open-weight models", "Digital sovereignty", "Tech stocks", "Valuations".
+Output ONLY a valid JSON array with one object per item: [{"id":123,"tags":["China","AI","DeepSeek"]}].`;
+
+  const lines = items
+    .map((item) => `ID:${item.id} | HEADLINE: ${item.headline || "—"} | BLURB: ${String(item.blurb || "").slice(0, 420)}`)
+    .join("\n");
+
+  const text = await runGemini(env, system, lines, Math.min(2048, 256 + items.length * 90));
+  const parsed = extractJsonArray(text);
+  for (const entry of parsed) {
+    const id = Number(entry?.id);
+    if (!Number.isInteger(id) || id <= 0) continue;
+    const rawTags = Array.isArray(entry?.tags) ? entry.tags : [];
+    const tags = rawTags
+      .map((t) => String(t).trim())
+      .filter((t) => t && t.length <= 40)
+      .slice(0, 4);
+    resultMap.set(id, tags);
+  }
+  return resultMap;
 }
