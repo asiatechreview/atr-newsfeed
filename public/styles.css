@@ -2153,6 +2153,20 @@ footer {
 @media (max-width: 640px) {
   .story-link-row {
     font-size: 11.5px;
+    flex-wrap: nowrap;
+  }
+
+  .story-link-kind {
+    flex: 0 0 auto;
+  }
+
+  .story-link-anchor {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .story-link-ext {
+    margin-left: 3px;
   }
 }
 
