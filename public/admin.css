@@ -1702,3 +1702,117 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
     font-size: 11px;
   }
 }
+
+/* ============ MANUAL STORY LINK PICKER (LIVE ITEMS EDITOR) ============ */
+.follows-field {
+  margin-top: 2px;
+}
+.follows-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  color: var(--text);
+}
+.follows-current-text {
+  min-width: 0;
+  flex: 1;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.follows-current-text.is-empty {
+  color: var(--muted);
+}
+.btn-sm {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  flex: 0 0 auto;
+}
+.follows-picker-wrap {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+}
+.follows-picker-wrap > summary {
+  padding: 8px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+}
+.follows-picker-wrap[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+.follows-picker-wrap.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+.follows-picker-body {
+  padding: 10px;
+}
+.follows-picker-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.follows-older-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  margin: 0;
+}
+.follows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.follows-candidate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+}
+.follows-candidate.selected {
+  border-color: var(--accent);
+  background: var(--primary-dim);
+}
+.follows-candidate-main {
+  min-width: 0;
+  flex: 1;
+}
+.follows-candidate-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.follows-candidate-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.follows-empty {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--muted);
+}

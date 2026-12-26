@@ -2,6 +2,7 @@ import { STATIC_ITEMS } from "../_data/static-items.js";
 import { getActor, isAdmin } from "../_lib/admin-auth.js";
 import { ensureLinkKeyColumn, linkKeyFor } from "../_lib/link-key.js";
 import { writeOperationalEvent } from "../_lib/operational-log.js";
+import { attachStoryLinks, ensureFollowsColumn, validateFollowsTarget } from "../_lib/story-links.js";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
@@ -263,13 +264,14 @@ export async function loadFeedItems({
   authorized = false
 } = {}) {
   await ensureCountryColumn(env);
+  await ensureFollowsColumn(env);
   const normalizedLimit = Math.min(Number(limit) || DEFAULT_LIMIT, MAX_LIMIT);
   const normalizedOffset = Math.max(0, Number(offset) || 0);
   const requestedWindow = normalizedOffset + normalizedLimit;
   const includeArchive = Boolean(authorized || statusParam === "removed");
   const queryLimit = includeArchive ? INTERNAL_FETCH_LIMIT : Math.min(requestedWindow, MAX_LIMIT);
 
-  let select = "id, headline, blurb, source_name, source_url, category, country, tags, telegram_message_id, published_at, created_at, link_key";
+  let select = "id, headline, blurb, source_name, source_url, category, country, tags, telegram_message_id, published_at, created_at, link_key, follows_item_id";
   if (authorized) select += ", status, posted_by, posted_via, scheduled_at";
 
   let query = `SELECT ${select} FROM feed_items WHERE status = ?`;
@@ -309,6 +311,8 @@ export async function loadFeedItems({
   } catch (error) {
     d1Items = await loadD1ItemsWithoutHeadline({ env, category, source, limit: queryLimit });
   }
+
+  await attachStoryLinks(env, d1Items);
 
   // Share counts for the admin view: one aggregate query per request, only
   // for authorised reads. Missing table or errors simply mean zero counts.
@@ -794,12 +798,13 @@ export async function onRequestPatch({ env, request }) {
   try {
     await ensureScheduledAtColumn(env);
     await ensureCountryColumn(env);
+    await ensureFollowsColumn(env);
   } catch {
     // Best-effort migration; the lookup below is the real check.
   }
 
   const current = await env.ATR_FEED_DB.prepare(
-    "SELECT id, headline, blurb, source_name, source_url, category, country, tags, telegram_message_id, published_at, created_at, link_key, status, posted_by, posted_via, scheduled_at FROM feed_items WHERE id = ? AND status IN ('published','hidden','draft','removed')"
+    "SELECT id, headline, blurb, source_name, source_url, category, country, tags, telegram_message_id, published_at, created_at, link_key, status, posted_by, posted_via, scheduled_at, follows_item_id FROM feed_items WHERE id = ? AND status IN ('published','hidden','draft','removed')"
   )
     .bind(id)
     .first();
@@ -847,9 +852,20 @@ export async function onRequestPatch({ env, request }) {
   const postedBy = body.postedBy === undefined ? undefined : clean(body.postedBy);
   const postedVia = body.postedVia === undefined ? undefined : clean(body.postedVia);
   const scheduledAt = body.scheduledAt === undefined ? undefined : clean(body.scheduledAt);
+  const hasFollows = Object.prototype.hasOwnProperty.call(body, "follows_item_id") || Object.prototype.hasOwnProperty.call(body, "followsItemId");
+  const rawFollows = Object.prototype.hasOwnProperty.call(body, "follows_item_id") ? body.follows_item_id : body.followsItemId;
 
-  if (headline === undefined && blurb === undefined && sourceName === undefined && sourceUrl === undefined && category === undefined && country === undefined && tags === undefined && status === undefined && postedBy === undefined && postedVia === undefined && scheduledAt === undefined) {
-    return json({ error: "headline, blurb, sourceName, sourceUrl, category, country, tags, status, postedBy, postedVia or scheduledAt is required" }, 400);
+  if (headline === undefined && blurb === undefined && sourceName === undefined && sourceUrl === undefined && category === undefined && country === undefined && tags === undefined && status === undefined && postedBy === undefined && postedVia === undefined && scheduledAt === undefined && !hasFollows) {
+    return json({ error: "headline, blurb, sourceName, sourceUrl, category, country, tags, status, postedBy, postedVia, scheduledAt or follows_item_id is required" }, 400);
+  }
+
+  let nextFollowsItemId = current.follows_item_id ?? null;
+  if (hasFollows) {
+    const check = await validateFollowsTarget(env, id, rawFollows);
+    if (!check.ok) {
+      return json({ error: check.error }, 400);
+    }
+    nextFollowsItemId = check.value;
   }
 
   const nextHeadline = headline === undefined ? current.headline : clean(headline);
@@ -886,12 +902,16 @@ export async function onRequestPatch({ env, request }) {
 
   const result = await env.ATR_FEED_DB.prepare(
     `UPDATE feed_items
-       SET headline = ?, blurb = ?, source_name = ?, source_url = ?, category = ?, country = ?, tags = ?, link_key = ?, status = ?, posted_by = ?, posted_via = ?, scheduled_at = ?
+       SET headline = ?, blurb = ?, source_name = ?, source_url = ?, category = ?, country = ?, tags = ?, link_key = ?, status = ?, posted_by = ?, posted_via = ?, scheduled_at = ?, follows_item_id = ?
      WHERE id = ? AND status IN ('published','hidden','draft','removed')
-     RETURNING id, headline, blurb, source_name, source_url, category, country, tags, telegram_message_id, published_at, created_at, link_key, status, posted_by, posted_via, scheduled_at`
+     RETURNING id, headline, blurb, source_name, source_url, category, country, tags, telegram_message_id, published_at, created_at, link_key, status, posted_by, posted_via, scheduled_at, follows_item_id`
   )
-    .bind(nextHeadline || null, nextBlurb, nextSourceName, nextSourceUrl, nextCategory, nextCountry || "", nextTags, nextLinkKey, nextStatus, nextPostedBy, nextPostedVia, nextScheduledAt, id)
+    .bind(nextHeadline || null, nextBlurb, nextSourceName, nextSourceUrl, nextCategory, nextCountry || "", nextTags, nextLinkKey, nextStatus, nextPostedBy, nextPostedVia, nextScheduledAt, nextFollowsItemId, id)
     .first();
+
+  if (result) {
+    await attachStoryLinks(env, [result]);
+  }
 
   await writeOperationalEvent(env, request, {
     workflow: "bulletin_ingest",
@@ -903,7 +923,11 @@ export async function onRequestPatch({ env, request }) {
     source_name: result?.source_name,
     source_url: result?.source_url,
     message: "Bulletin item updated.",
-    details: { category: result?.category, headline: result?.headline }
+    details: {
+      category: result?.category,
+      headline: result?.headline,
+      ...(hasFollows ? { follows_item_id: nextFollowsItemId } : {})
+    }
   });
 
   return json({ item: withHeadlines([result])[0] });

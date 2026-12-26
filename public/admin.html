@@ -15,7 +15,7 @@
   <script>
     document.documentElement.dataset.theme = "light";
   </script>
-  <link rel="stylesheet" href="/admin.css?v=20261225-analytics-wrap">
+  <link rel="stylesheet" href="/admin.css?v=20261226-story-links">
 </head>
 <body class="logged-out">
   <div class="app">
@@ -408,6 +408,27 @@
                     <label for="live-edit-tags">Tags <span class="label-hint">(comma separated)</span></label>
                     <input id="live-edit-tags" class="input" type="text">
                   </div>
+                </div>
+
+                <div class="field follows-field">
+                  <label for="live-edit-follows-search">Link earlier story <span class="label-hint">(optional · major developments only)</span></label>
+                  <div class="follows-current">
+                    <span id="live-edit-follows-label" class="follows-current-text">No earlier story linked.</span>
+                    <button id="live-edit-follows-clear" class="btn btn-ghost btn-sm" type="button" hidden>Clear link</button>
+                  </div>
+                  <details id="live-edit-follows-wrap" class="follows-picker-wrap">
+                    <summary id="live-edit-follows-summary">Choose earlier story</summary>
+                    <div class="follows-picker-body">
+                      <div class="follows-picker-controls">
+                        <input id="live-edit-follows-search" class="input" type="search" placeholder="Search past 48h stories...">
+                        <label class="follows-older-toggle">
+                          <input id="live-edit-follows-older" type="checkbox">
+                          <span>Include older than 48h</span>
+                        </label>
+                      </div>
+                      <div id="live-edit-follows-list" class="follows-list"></div>
+                    </div>
+                  </details>
                 </div>
 
                 <div id="live-edit-status" class="edit-status" hidden></div>
@@ -1001,6 +1022,6 @@
     <button id="mobile-refresh-button" type="button">Refresh</button>
   </nav>
 
-  <script src="/admin.js?v=20261225-analytics-wrap" defer></script>
+  <script src="/admin.js?v=20261226-story-links" defer></script>
 </body>
 </html>

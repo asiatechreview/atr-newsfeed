@@ -1428,7 +1428,10 @@ function normalizeItem(item) {
     ).trim(),
     source_url: isValidLink(sourceUrl) ? sourceUrl : "",
     headline: HEADLINE_OVERRIDES.get(id) || editorialHeadline(item) || deriveHeadline(blurb),
-    tags: itemTags(item, blurb)
+    tags: itemTags(item, blurb),
+    follows_item_id: item.follows_item_id != null && item.follows_item_id !== "" ? Number(item.follows_item_id) : null,
+    earlier_story: item.earlier_story || null,
+    follow_ups: Array.isArray(item.follow_ups) ? item.follow_ups : []
   };
 }
 
@@ -2069,6 +2072,7 @@ function renderItems(items) {
     }
     itemNode.querySelector(".headline").textContent = item.headline;
     appendItemText(itemNode.querySelector(".blurb"), item);
+    renderStoryLinks(itemNode, item);
     renderTags(itemNode.querySelector(".tags"), item);
 
     const headlineRow = itemNode.querySelector(".item-headline-row");
@@ -2091,6 +2095,73 @@ function renderItems(items) {
   }
 
   placeShareButtons();
+}
+
+function shortLinkDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function buildStoryLinkRow(prefix, target) {
+  const row = document.createElement("div");
+  row.className = "story-link-row";
+
+  const arrow = document.createElement("span");
+  arrow.className = "story-link-arrow";
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.textContent = "↳";
+
+  const kind = document.createElement("span");
+  kind.className = "story-link-kind";
+  kind.textContent = prefix;
+
+  const anchor = document.createElement("a");
+  anchor.className = "story-link-anchor";
+  const destKey = String(target.link_key || target.id || "").trim();
+  anchor.href = `/?item=${encodeURIComponent(destKey)}`;
+  anchor.textContent = target.headline || `Story #${target.id}`;
+  anchor.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!destKey) return;
+    requestedItemId = destKey;
+    handleRequestedItem();
+  });
+
+  row.append(arrow, kind, anchor);
+  return row;
+}
+
+function renderStoryLinks(itemNode, item) {
+  const earlier = item.earlier_story;
+  const followUps = Array.isArray(item.follow_ups) ? item.follow_ups : [];
+  if (!earlier && !followUps.length) return;
+
+  const itemMain = itemNode.querySelector(".item-main");
+  if (!itemMain) return;
+
+  const box = document.createElement("div");
+  box.className = "story-links";
+  box.setAttribute("aria-label", "Related story context");
+
+  if (earlier) {
+    const dateLabel = shortLinkDate(earlier.published_at);
+    box.append(buildStoryLinkRow(dateLabel ? `Earlier (${dateLabel}):` : "Earlier:", earlier));
+  }
+
+  for (const nextItem of followUps) {
+    const dateLabel = shortLinkDate(nextItem.published_at);
+    box.append(buildStoryLinkRow(dateLabel ? `Follow-up (${dateLabel}):` : "Follow-up:", nextItem));
+  }
+
+  const blurb = itemMain.querySelector(".blurb");
+  if (blurb && blurb.nextSibling) {
+    itemMain.insertBefore(box, blurb.nextSibling);
+  } else {
+    itemMain.append(box);
+  }
 }
 
 const SHARE_ICON_SVG = '<svg class="item-share-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>';
