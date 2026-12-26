@@ -480,7 +480,12 @@ const els = {
   liveEditFollowsSummary: document.querySelector("#live-edit-follows-summary"),
   liveEditFollowsSearch: document.querySelector("#live-edit-follows-search"),
   liveEditFollowsOlder: document.querySelector("#live-edit-follows-older"),
-  liveEditFollowsList: document.querySelector("#live-edit-follows-list")
+  liveEditFollowsList: document.querySelector("#live-edit-follows-list"),
+  liveEditExtUrl: document.querySelector("#live-edit-ext-url"),
+  liveEditExtLabel: document.querySelector("#live-edit-ext-label"),
+  liveEditExtDate: document.querySelector("#live-edit-ext-date"),
+  liveEditExtAdd: document.querySelector("#live-edit-ext-add"),
+  liveEditExtError: document.querySelector("#live-edit-ext-error")
 };
 
 function newsletterImageProxyUrl(value) {
@@ -945,6 +950,15 @@ els.liveEditForm.addEventListener("submit", (event) => {
 els.liveEditRemove.addEventListener("click", removeLiveEditor);
 els.liveEditFollowsSearch?.addEventListener("input", () => renderFollowsCandidates());
 els.liveEditFollowsOlder?.addEventListener("change", () => renderFollowsCandidates());
+els.liveEditExtAdd?.addEventListener("click", () => addExternalContextLink());
+[els.liveEditExtUrl, els.liveEditExtLabel].forEach((input) => {
+  input?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addExternalContextLink();
+    }
+  });
+});
 els.liveEditOverlay.addEventListener("click", (event) => {
   if (event.target === els.liveEditOverlay) closeLiveEditor();
 });
@@ -2158,28 +2172,31 @@ function renderList() {
     const earlierCount = Array.isArray(item.earlier_story_ids) && item.earlier_story_ids.length
       ? item.earlier_story_ids.length
       : (item.follows_item_id != null && item.follows_item_id !== "" ? 1 : 0);
+    const extLinks = Array.isArray(item.external_links) ? item.external_links : [];
+    const totalContextCount = earlierCount + extLinks.length;
     const followUpCount = Array.isArray(item.follow_ups) ? item.follow_ups.length : 0;
     const isEditable = Number.isInteger(Number(item.id)) && Number(item.id) > 0;
 
     const contextBtn = document.createElement("button");
     contextBtn.type = "button";
     contextBtn.className = "context-pill";
-    if (earlierCount > 0) {
+    if (totalContextCount > 0) {
       contextBtn.classList.add("is-linked");
       contextBtn.textContent = followUpCount > 0
-        ? `↳ ${earlierCount}/${MAX_EARLIER_LINKS} · +${followUpCount}`
-        : `↳ ${earlierCount}/${MAX_EARLIER_LINKS}`;
-      const titles = (Array.isArray(item.earlier_stories) ? item.earlier_stories : [])
-        .map((entry) => entry.headline)
-        .filter(Boolean);
-      contextBtn.title = titles.length ? `Earlier: ${titles.join(" | ")}` : "Manage linked earlier stories";
+        ? `↳ ${totalContextCount}/${MAX_EARLIER_LINKS} · +${followUpCount}`
+        : `↳ ${totalContextCount}/${MAX_EARLIER_LINKS}`;
+      const titles = [
+        ...(Array.isArray(item.earlier_stories) ? item.earlier_stories : []).map((entry) => entry.headline),
+        ...extLinks.map((entry) => entry.label ? `${entry.label} ↗` : "")
+      ].filter(Boolean);
+      contextBtn.title = titles.length ? titles.join(" | ") : "Manage context links";
     } else if (followUpCount > 0) {
       contextBtn.classList.add("is-followup");
       contextBtn.textContent = `${followUpCount} update${followUpCount === 1 ? "" : "s"}`;
-      contextBtn.title = "Has linked update; click to manage earlier links";
+      contextBtn.title = "Has linked update; click to manage context links";
     } else {
       contextBtn.textContent = "+ Link";
-      contextBtn.title = "Add earlier story context (up to 3)";
+      contextBtn.title = "Add context links (up to 3 total)";
     }
     contextBtn.disabled = !isEditable;
     contextBtn.addEventListener("click", (event) => {
@@ -2617,8 +2634,17 @@ function fillLiveEditor(item) {
   const loadedIds = Array.isArray(item.earlier_story_ids) && item.earlier_story_ids.length
     ? item.earlier_story_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
     : (item.follows_item_id != null && item.follows_item_id !== "" ? [Number(item.follows_item_id)] : []);
+  const loadedExt = Array.isArray(item.external_links)
+    ? item.external_links.map((entry) => ({
+        url: String(entry?.url || "").trim(),
+        label: String(entry?.label || "").trim(),
+        link_date: entry?.link_date ? String(entry.link_date).trim() : null
+      })).filter((entry) => entry.url && entry.label)
+    : [];
   state.initialEarlierIds = [...loadedIds];
   state.earlierDraftIds = [...loadedIds];
+  state.initialExternalLinks = loadedExt.map((entry) => ({ ...entry }));
+  state.externalDraftLinks = loadedExt.map((entry) => ({ ...entry }));
   if (els.liveEditFollowsWrap) {
     els.liveEditFollowsWrap.open = false;
     els.liveEditFollowsWrap.classList.toggle("is-disabled", !editable);
@@ -2631,6 +2657,19 @@ function fillLiveEditor(item) {
     els.liveEditFollowsOlder.checked = false;
     els.liveEditFollowsOlder.disabled = !editable;
   }
+  if (els.liveEditExtUrl) {
+    els.liveEditExtUrl.value = "";
+    els.liveEditExtUrl.disabled = !editable;
+  }
+  if (els.liveEditExtLabel) {
+    els.liveEditExtLabel.value = "";
+    els.liveEditExtLabel.disabled = !editable;
+  }
+  if (els.liveEditExtDate) {
+    els.liveEditExtDate.value = "";
+    els.liveEditExtDate.disabled = !editable;
+  }
+  setExternalLinkError("");
   renderFollowsCurrent();
   renderFollowsCandidates();
   loadItemHistory(item);
@@ -2659,27 +2698,114 @@ function findStoryById(id) {
   return null;
 }
 
+function setExternalLinkError(message) {
+  if (!els.liveEditExtError) return;
+  const text = String(message || "").trim();
+  els.liveEditExtError.textContent = text;
+  els.liveEditExtError.hidden = !text;
+}
+
+function formatExternalDateLabel(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const d = new Date(`${raw}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  }
+  return "";
+}
+
+function totalContextDraftCount() {
+  const ids = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
+  const exts = Array.isArray(state.externalDraftLinks) ? state.externalDraftLinks : [];
+  return ids.length + exts.length;
+}
+
+function addExternalContextLink() {
+  setExternalLinkError("");
+  const numeric = Number(state.selected?.id);
+  if (!Number.isInteger(numeric) || numeric <= 0) return;
+
+  if (totalContextDraftCount() >= MAX_EARLIER_LINKS) {
+    setExternalLinkError(`Maximum ${MAX_EARLIER_LINKS} context links total. Remove one above first.`);
+    return;
+  }
+
+  const rawUrl = String(els.liveEditExtUrl?.value || "").trim();
+  const label = String(els.liveEditExtLabel?.value || "").replace(/\s+/g, " ").trim();
+  const linkDate = String(els.liveEditExtDate?.value || "").trim() || null;
+
+  if (!rawUrl) {
+    setExternalLinkError("Paste an http:// or https:// URL.");
+    els.liveEditExtUrl?.focus();
+    return;
+  }
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    setExternalLinkError("Enter a valid http:// or https:// URL.");
+    els.liveEditExtUrl?.focus();
+    return;
+  }
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    setExternalLinkError("URL must start with http:// or https://.");
+    els.liveEditExtUrl?.focus();
+    return;
+  }
+  if (!label) {
+    setExternalLinkError("Add a short label for readers.");
+    els.liveEditExtLabel?.focus();
+    return;
+  }
+  if (label.length > 120) {
+    setExternalLinkError("Label must be 120 characters or fewer.");
+    els.liveEditExtLabel?.focus();
+    return;
+  }
+
+  const currentExts = Array.isArray(state.externalDraftLinks) ? state.externalDraftLinks : [];
+  if (currentExts.some((entry) => entry.url.toLowerCase() === parsedUrl.href.toLowerCase())) {
+    setExternalLinkError("That URL is already added.");
+    return;
+  }
+
+  state.externalDraftLinks = [...currentExts, { url: parsedUrl.href, label, link_date: linkDate }];
+  if (els.liveEditExtUrl) els.liveEditExtUrl.value = "";
+  if (els.liveEditExtLabel) els.liveEditExtLabel.value = "";
+  if (els.liveEditExtDate) els.liveEditExtDate.value = "";
+  renderFollowsCurrent();
+  renderFollowsCandidates();
+}
+
 function renderFollowsCurrent() {
   if (!els.liveEditFollowsSelected) return;
   els.liveEditFollowsSelected.replaceChildren();
   const ids = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
+  const exts = Array.isArray(state.externalDraftLinks) ? state.externalDraftLinks : [];
+  const totalCount = ids.length + exts.length;
+  const atLimit = totalCount >= MAX_EARLIER_LINKS;
 
   if (els.liveEditFollowsSummary) {
-    els.liveEditFollowsSummary.textContent = ids.length
-      ? `Manage earlier stories (${ids.length}/${MAX_EARLIER_LINKS})`
-      : "Add earlier story";
-  }
-
-  if (!ids.length) {
-    const empty = document.createElement("span");
-    empty.className = "follows-current-text is-empty";
-    empty.textContent = "No earlier stories linked.";
-    els.liveEditFollowsSelected.append(empty);
-    return;
+    els.liveEditFollowsSummary.textContent = totalCount
+      ? `Manage context links (${totalCount}/${MAX_EARLIER_LINKS})`
+      : "Add context link";
   }
 
   const numeric = Number(state.selected?.id);
   const editable = Number.isInteger(numeric) && numeric > 0;
+  if (els.liveEditExtAdd) {
+    els.liveEditExtAdd.disabled = !editable || atLimit;
+  }
+
+  if (!totalCount) {
+    const empty = document.createElement("span");
+    empty.className = "follows-current-text is-empty";
+    empty.textContent = "No context links added.";
+    els.liveEditFollowsSelected.append(empty);
+    return;
+  }
 
   for (const targetId of ids) {
     const target = findStoryById(targetId);
@@ -2702,6 +2828,7 @@ function renderFollowsCurrent() {
     removeBtn.disabled = !editable;
     removeBtn.addEventListener("click", () => {
       state.earlierDraftIds = (state.earlierDraftIds || []).filter((id) => id !== targetId);
+      setExternalLinkError("");
       renderFollowsCurrent();
       renderFollowsCandidates();
     });
@@ -2709,6 +2836,33 @@ function renderFollowsCurrent() {
 
     els.liveEditFollowsSelected.append(row);
   }
+
+  exts.forEach((ext, extIdx) => {
+    const row = document.createElement("div");
+    row.className = "follows-current";
+
+    const label = document.createElement("span");
+    label.className = "follows-current-text";
+    const datePart = formatExternalDateLabel(ext.link_date);
+    label.textContent = datePart ? `↳ ${datePart}: ${ext.label} ↗` : `↳ ${ext.label} ↗`;
+    label.title = ext.url;
+    row.append(label);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn btn-ghost btn-sm";
+    removeBtn.textContent = "Remove";
+    removeBtn.disabled = !editable;
+    removeBtn.addEventListener("click", () => {
+      state.externalDraftLinks = (state.externalDraftLinks || []).filter((_, i) => i !== extIdx);
+      setExternalLinkError("");
+      renderFollowsCurrent();
+      renderFollowsCandidates();
+    });
+    row.append(removeBtn);
+
+    els.liveEditFollowsSelected.append(row);
+  });
 }
 
 function formatFollowsGap(newerIso, olderIso) {
@@ -2733,12 +2887,12 @@ function renderFollowsCandidates() {
   const query = String(els.liveEditFollowsSearch?.value || "").trim().toLowerCase();
   const maxWindowMs = 48 * 3600 * 1000;
   const selectedIds = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
-  const atLimit = selectedIds.length >= MAX_EARLIER_LINKS;
+  const atLimit = totalContextDraftCount() >= MAX_EARLIER_LINKS;
 
   if (atLimit) {
     const note = document.createElement("p");
     note.className = "follows-limit-note";
-    note.textContent = `Maximum ${MAX_EARLIER_LINKS} earlier stories linked — remove one above to add another.`;
+    note.textContent = `Maximum ${MAX_EARLIER_LINKS} context links total — remove one above to add another.`;
     els.liveEditFollowsList.append(note);
   }
 
@@ -2801,8 +2955,9 @@ function renderFollowsCandidates() {
     btn.textContent = selected ? "Added" : "Add";
     btn.disabled = selected || atLimit;
     btn.addEventListener("click", () => {
-      if (selectedIds.includes(cid) || (state.earlierDraftIds || []).length >= MAX_EARLIER_LINKS) return;
+      if (selectedIds.includes(cid) || totalContextDraftCount() >= MAX_EARLIER_LINKS) return;
       state.earlierDraftIds = [...(state.earlierDraftIds || []), cid];
+      setExternalLinkError("");
       renderFollowsCurrent();
       renderFollowsCandidates();
     });
@@ -2910,6 +3065,25 @@ async function saveLiveEditor() {
     payload.earlier_story_ids = nextEarlierIds;
   }
 
+  const nextExternalLinks = (Array.isArray(state.externalDraftLinks) ? state.externalDraftLinks : [])
+    .map((entry) => ({
+      url: String(entry?.url || "").trim(),
+      label: String(entry?.label || "").trim(),
+      link_date: entry?.link_date ? String(entry.link_date).trim() : null
+    }))
+    .filter((entry) => entry.url && entry.label)
+    .slice(0, MAX_EARLIER_LINKS);
+  const initialExternalLinks = (Array.isArray(state.initialExternalLinks) ? state.initialExternalLinks : [])
+    .map((entry) => ({
+      url: String(entry?.url || "").trim(),
+      label: String(entry?.label || "").trim(),
+      link_date: entry?.link_date ? String(entry.link_date).trim() : null
+    }));
+  const externalChanged = JSON.stringify(nextExternalLinks) !== JSON.stringify(initialExternalLinks);
+  if (externalChanged) {
+    payload.external_links = nextExternalLinks;
+  }
+
   if (!payload.blurb || !payload.sourceName || !payload.sourceUrl || !payload.category) {
     setLiveEditStatus("Missing fields", "Blurb, source, URL and category are required.");
     return;
@@ -2938,8 +3112,17 @@ async function saveLiveEditor() {
       const savedIds = Array.isArray(updated.earlier_story_ids)
         ? updated.earlier_story_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
         : [];
+      const savedExt = Array.isArray(updated.external_links)
+        ? updated.external_links.map((entry) => ({
+            url: String(entry?.url || "").trim(),
+            label: String(entry?.label || "").trim(),
+            link_date: entry?.link_date ? String(entry.link_date).trim() : null
+          })).filter((entry) => entry.url && entry.label)
+        : [];
       state.initialEarlierIds = [...savedIds];
       state.earlierDraftIds = [...savedIds];
+      state.initialExternalLinks = savedExt.map((entry) => ({ ...entry }));
+      state.externalDraftLinks = savedExt.map((entry) => ({ ...entry }));
       renderFollowsCurrent();
       renderFollowsCandidates();
     }

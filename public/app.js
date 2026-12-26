@@ -1433,6 +1433,7 @@ function normalizeItem(item) {
     earlier_story_ids: Array.isArray(item.earlier_story_ids) ? item.earlier_story_ids : [],
     earlier_stories: Array.isArray(item.earlier_stories) ? item.earlier_stories : (item.earlier_story ? [item.earlier_story] : []),
     earlier_story: item.earlier_story || null,
+    external_links: Array.isArray(item.external_links) ? item.external_links : [],
     follow_ups: Array.isArray(item.follow_ups) ? item.follow_ups : []
   };
 }
@@ -2231,12 +2232,64 @@ function buildStoryLinkRow(prefix, target) {
   return row;
 }
 
+function shortExternalLinkDate(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const d = new Date(`${raw}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  }
+  return shortLinkDate(raw);
+}
+
+function buildExternalStoryLinkRow(ext) {
+  const url = String(ext?.url || "").trim();
+  const label = String(ext?.label || "").trim();
+  if (!url || !label || !isValidLink(url)) return null;
+
+  const row = document.createElement("div");
+  row.className = "story-link-row story-link-row-external";
+
+  const arrow = document.createElement("span");
+  arrow.className = "story-link-arrow";
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.textContent = "↳";
+
+  row.append(arrow);
+
+  const dateLabel = shortExternalLinkDate(ext.link_date);
+  if (dateLabel) {
+    const kind = document.createElement("span");
+    kind.className = "story-link-kind";
+    kind.textContent = `${dateLabel}:`;
+    row.append(kind);
+  }
+
+  const anchor = document.createElement("a");
+  anchor.className = "story-link-anchor";
+  anchor.href = url;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  anchor.textContent = label;
+
+  const extMark = document.createElement("span");
+  extMark.className = "story-link-ext";
+  extMark.setAttribute("aria-hidden", "true");
+  extMark.textContent = " ↗";
+  anchor.append(extMark);
+
+  row.append(anchor);
+  return row;
+}
+
 function renderStoryLinks(itemNode, item) {
   const earlierList = Array.isArray(item.earlier_stories) && item.earlier_stories.length
     ? item.earlier_stories
     : (item.earlier_story ? [item.earlier_story] : []);
+  const externalList = Array.isArray(item.external_links) ? item.external_links : [];
   const followUps = Array.isArray(item.follow_ups) ? item.follow_ups : [];
-  if (!earlierList.length && !followUps.length) return;
+  if (!earlierList.length && !externalList.length && !followUps.length) return;
 
   const itemMain = itemNode.querySelector(".item-main");
   if (!itemMain) return;
@@ -2250,10 +2303,17 @@ function renderStoryLinks(itemNode, item) {
     box.append(buildStoryLinkRow(dateLabel ? `${dateLabel}:` : "Context:", earlier));
   }
 
+  for (const ext of externalList) {
+    const row = buildExternalStoryLinkRow(ext);
+    if (row) box.append(row);
+  }
+
   for (const nextItem of followUps) {
     const dateLabel = shortLinkDate(nextItem.published_at);
     box.append(buildStoryLinkRow(dateLabel ? `Update, ${dateLabel}:` : "Update:", nextItem));
   }
+
+  if (!box.childNodes.length) return;
 
   const blurb = itemMain.querySelector(".blurb");
   if (blurb && blurb.nextSibling) {

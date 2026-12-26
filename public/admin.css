@@ -1828,6 +1828,40 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
   color: var(--muted);
 }
 
+.follows-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.ext-link-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.ext-link-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ext-link-row-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ext-link-row-bottom .input[type="date"] {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.ext-link-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--danger);
+}
+
 /* Comfortable touch targets on phone and iPad 11" */
 @media (max-width: 1024px) {
   .btn-sm {
@@ -1852,6 +1886,9 @@ body.logged-out .content { max-width: none; padding: 24px 16px; }
   }
   .follows-candidate {
     gap: 8px;
+  }
+  .ext-link-row-bottom .input[type="date"] {
+    min-height: 38px;
   }
   .context-pill {
     min-height: 32px;

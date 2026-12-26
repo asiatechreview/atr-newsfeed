@@ -29,6 +29,18 @@ CREATE TABLE IF NOT EXISTS story_links (
 
 CREATE INDEX IF NOT EXISTS idx_story_links_related ON story_links (related_story_id);
 
+CREATE TABLE IF NOT EXISTS story_external_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  story_id INTEGER NOT NULL,
+  url TEXT NOT NULL,
+  label TEXT NOT NULL,
+  link_date TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_story_external_links_story ON story_external_links (story_id, sort_order, id);
+
 CREATE INDEX IF NOT EXISTS idx_feed_items_status_published
 ON feed_items (status, published_at DESC, id DESC);
 

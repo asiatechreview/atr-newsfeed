@@ -2,7 +2,16 @@ import { STATIC_ITEMS } from "../_data/static-items.js";
 import { getActor, isAdmin } from "../_lib/admin-auth.js";
 import { ensureLinkKeyColumn, linkKeyFor } from "../_lib/link-key.js";
 import { writeOperationalEvent } from "../_lib/operational-log.js";
-import { attachStoryLinks, ensureFollowsColumn, saveStoryLinks, validateEarlierLinks } from "../_lib/story-links.js";
+import {
+  MAX_TOTAL_LINKS,
+  attachStoryLinks,
+  ensureFollowsColumn,
+  getCurrentLinkCounts,
+  saveExternalLinks,
+  saveStoryLinks,
+  validateEarlierLinks,
+  validateExternalLinks
+} from "../_lib/story-links.js";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
@@ -312,7 +321,7 @@ export async function loadFeedItems({
     d1Items = await loadD1ItemsWithoutHeadline({ env, category, source, limit: queryLimit });
   }
 
-  await attachStoryLinks(env, d1Items);
+  await attachStoryLinks(env, d1Items, { includeExternal: true });
 
   // Share counts for the admin view: one aggregate query per request, only
   // for authorised reads. Missing table or errors simply mean zero counts.
@@ -854,6 +863,7 @@ export async function onRequestPatch({ env, request }) {
   const scheduledAt = body.scheduledAt === undefined ? undefined : clean(body.scheduledAt);
   const hasEarlierArray = Object.prototype.hasOwnProperty.call(body, "earlier_story_ids") || Object.prototype.hasOwnProperty.call(body, "earlierStoryIds");
   const hasFollows = hasEarlierArray || Object.prototype.hasOwnProperty.call(body, "follows_item_id") || Object.prototype.hasOwnProperty.call(body, "followsItemId");
+  const hasExternalLinks = Object.prototype.hasOwnProperty.call(body, "external_links") || Object.prototype.hasOwnProperty.call(body, "externalLinks");
   const rawFollows = Object.prototype.hasOwnProperty.call(body, "earlier_story_ids")
     ? body.earlier_story_ids
     : Object.prototype.hasOwnProperty.call(body, "earlierStoryIds")
@@ -861,9 +871,12 @@ export async function onRequestPatch({ env, request }) {
       : Object.prototype.hasOwnProperty.call(body, "follows_item_id")
         ? body.follows_item_id
         : body.followsItemId;
+  const rawExternalLinks = Object.prototype.hasOwnProperty.call(body, "external_links")
+    ? body.external_links
+    : body.externalLinks;
 
-  if (headline === undefined && blurb === undefined && sourceName === undefined && sourceUrl === undefined && category === undefined && country === undefined && tags === undefined && status === undefined && postedBy === undefined && postedVia === undefined && scheduledAt === undefined && !hasFollows) {
-    return json({ error: "headline, blurb, sourceName, sourceUrl, category, country, tags, status, postedBy, postedVia, scheduledAt, earlier_story_ids or follows_item_id is required" }, 400);
+  if (headline === undefined && blurb === undefined && sourceName === undefined && sourceUrl === undefined && category === undefined && country === undefined && tags === undefined && status === undefined && postedBy === undefined && postedVia === undefined && scheduledAt === undefined && !hasFollows && !hasExternalLinks) {
+    return json({ error: "headline, blurb, sourceName, sourceUrl, category, country, tags, status, postedBy, postedVia, scheduledAt, earlier_story_ids, external_links or follows_item_id is required" }, 400);
   }
 
   let nextEarlierIds = null;
@@ -875,6 +888,26 @@ export async function onRequestPatch({ env, request }) {
     }
     nextEarlierIds = check.value;
     nextFollowsItemId = nextEarlierIds[0] ?? null;
+  }
+
+  let nextExternalLinks = null;
+  if (hasExternalLinks) {
+    const extCheck = validateExternalLinks(rawExternalLinks);
+    if (!extCheck.ok) {
+      return json({ error: extCheck.error }, 400);
+    }
+    nextExternalLinks = extCheck.value;
+  }
+
+  if (hasFollows || hasExternalLinks) {
+    const existingCounts = (hasFollows && hasExternalLinks)
+      ? { earlier: 0, external: 0 }
+      : await getCurrentLinkCounts(env, id);
+    const totalCount = (hasFollows ? nextEarlierIds.length : existingCounts.earlier)
+      + (hasExternalLinks ? nextExternalLinks.length : existingCounts.external);
+    if (totalCount > MAX_TOTAL_LINKS) {
+      return json({ error: `You can add up to ${MAX_TOTAL_LINKS} context links total (internal + external combined)` }, 400);
+    }
   }
 
   const nextHeadline = headline === undefined ? current.headline : clean(headline);
@@ -922,8 +955,12 @@ export async function onRequestPatch({ env, request }) {
     await saveStoryLinks(env, id, nextEarlierIds);
   }
 
+  if (hasExternalLinks && result) {
+    await saveExternalLinks(env, id, nextExternalLinks);
+  }
+
   if (result) {
-    await attachStoryLinks(env, [result]);
+    await attachStoryLinks(env, [result], { includeExternal: true });
   }
 
   await writeOperationalEvent(env, request, {
@@ -939,7 +976,8 @@ export async function onRequestPatch({ env, request }) {
     details: {
       category: result?.category,
       headline: result?.headline,
-      ...(hasFollows ? { earlier_story_ids: nextEarlierIds, follows_item_id: nextFollowsItemId } : {})
+      ...(hasFollows ? { earlier_story_ids: nextEarlierIds, follows_item_id: nextFollowsItemId } : {}),
+      ...(hasExternalLinks ? { external_links: nextExternalLinks } : {})
     }
   });
 
