@@ -1387,7 +1387,7 @@ export async function onRequestPost(context) {
 
   if (label) {
     // Known publisher: process immediately.
-    await processPost(env, request, chatId, url, blurb, label, null, senderName(message), suppliedHeadline);
+    await processPost(env, request, chatId, url, blurb, label, null, senderName(message), suppliedHeadline, false, null, waitUntil);
     return json({ ok: true });
   }
 
