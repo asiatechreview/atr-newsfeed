@@ -12,10 +12,22 @@ CREATE TABLE IF NOT EXISTS feed_items (
   posted_by TEXT,
   posted_via TEXT,
   scheduled_at TEXT,
+  follows_item_id INTEGER,
   published_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_feed_items_follows_item_id ON feed_items (follows_item_id);
+
+CREATE TABLE IF NOT EXISTS story_links (
+  story_id INTEGER NOT NULL,
+  related_story_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+  PRIMARY KEY (story_id, related_story_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_story_links_related ON story_links (related_story_id);
 
 CREATE INDEX IF NOT EXISTS idx_feed_items_status_published
 ON feed_items (status, published_at DESC, id DESC);

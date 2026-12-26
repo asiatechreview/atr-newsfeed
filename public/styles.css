@@ -2098,3 +2098,53 @@ footer {
     margin-top: 10px;
   }
 }
+
+/* ============ STORY LINKS (Option A: Earlier / Follow-up) ============ */
+.story-links {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 7px;
+}
+
+.story-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 5px;
+  color: var(--muted);
+  font-family: var(--font-meta);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.story-link-arrow {
+  color: var(--accent);
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.story-link-kind {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.story-link-anchor {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.story-link-anchor:hover,
+.story-link-anchor:focus-visible {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .story-link-row {
+    font-size: 11.5px;
+  }
+}

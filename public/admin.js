@@ -472,7 +472,13 @@ const els = {
   liveEditRemove: document.querySelector("#live-edit-remove"),
   liveEditCancel: document.querySelector("#live-edit-cancel"),
   liveEditReadbackStatus: document.querySelector("#live-edit-readback-status"),
-  liveEditReadbackOutput: document.querySelector("#live-edit-readback-output")
+  liveEditReadbackOutput: document.querySelector("#live-edit-readback-output"),
+  liveEditFollowsSelected: document.querySelector("#live-edit-follows-selected"),
+  liveEditFollowsWrap: document.querySelector("#live-edit-follows-wrap"),
+  liveEditFollowsSummary: document.querySelector("#live-edit-follows-summary"),
+  liveEditFollowsSearch: document.querySelector("#live-edit-follows-search"),
+  liveEditFollowsOlder: document.querySelector("#live-edit-follows-older"),
+  liveEditFollowsList: document.querySelector("#live-edit-follows-list")
 };
 
 function newsletterImageProxyUrl(value) {
@@ -927,6 +933,8 @@ els.liveEditForm.addEventListener("submit", (event) => {
   saveLiveEditor();
 });
 els.liveEditRemove.addEventListener("click", removeLiveEditor);
+els.liveEditFollowsSearch?.addEventListener("input", () => renderFollowsCandidates());
+els.liveEditFollowsOlder?.addEventListener("change", () => renderFollowsCandidates());
 els.liveEditOverlay.addEventListener("click", (event) => {
   if (event.target === els.liveEditOverlay) closeLiveEditor();
 });
@@ -2592,6 +2600,25 @@ function fillLiveEditor(item) {
 
   els.liveEditReadbackStatus.textContent = "Loaded";
   els.liveEditReadbackOutput.textContent = JSON.stringify(item, null, 2);
+  const loadedIds = Array.isArray(item.earlier_story_ids) && item.earlier_story_ids.length
+    ? item.earlier_story_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+    : (item.follows_item_id != null && item.follows_item_id !== "" ? [Number(item.follows_item_id)] : []);
+  state.initialEarlierIds = [...loadedIds];
+  state.earlierDraftIds = [...loadedIds];
+  if (els.liveEditFollowsWrap) {
+    els.liveEditFollowsWrap.open = false;
+    els.liveEditFollowsWrap.classList.toggle("is-disabled", !editable);
+  }
+  if (els.liveEditFollowsSearch) {
+    els.liveEditFollowsSearch.value = "";
+    els.liveEditFollowsSearch.disabled = !editable;
+  }
+  if (els.liveEditFollowsOlder) {
+    els.liveEditFollowsOlder.checked = false;
+    els.liveEditFollowsOlder.disabled = !editable;
+  }
+  renderFollowsCurrent();
+  renderFollowsCandidates();
   loadItemHistory(item);
 }
 
@@ -2599,6 +2626,176 @@ function closeLiveEditor() {
   els.liveEditOverlay.hidden = true;
   document.body.classList.remove("edit-open");
   state.selected = null;
+}
+
+const MAX_EARLIER_LINKS = 3;
+
+function findStoryById(id) {
+  if (id == null || id === "") return null;
+  const key = String(id);
+  const fromList = state.items.find((candidate) => String(candidate.id) === key);
+  if (fromList) return fromList;
+  const fromEarlier = Array.isArray(state.selected?.earlier_stories)
+    ? state.selected.earlier_stories.find((entry) => String(entry.id) === key)
+    : null;
+  if (fromEarlier) return fromEarlier;
+  if (state.selected?.earlier_story && String(state.selected.earlier_story.id) === key) {
+    return state.selected.earlier_story;
+  }
+  return null;
+}
+
+function renderFollowsCurrent() {
+  if (!els.liveEditFollowsSelected) return;
+  els.liveEditFollowsSelected.replaceChildren();
+  const ids = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
+
+  if (els.liveEditFollowsSummary) {
+    els.liveEditFollowsSummary.textContent = ids.length
+      ? `Manage earlier stories (${ids.length}/${MAX_EARLIER_LINKS})`
+      : "Add earlier story";
+  }
+
+  if (!ids.length) {
+    const empty = document.createElement("span");
+    empty.className = "follows-current-text is-empty";
+    empty.textContent = "No earlier stories linked.";
+    els.liveEditFollowsSelected.append(empty);
+    return;
+  }
+
+  const numeric = Number(state.selected?.id);
+  const editable = Number.isInteger(numeric) && numeric > 0;
+
+  for (const targetId of ids) {
+    const target = findStoryById(targetId);
+    const row = document.createElement("div");
+    row.className = "follows-current";
+
+    const label = document.createElement("span");
+    label.className = "follows-current-text";
+    const datePart = target?.published_at
+      ? new Date(target.published_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      : "";
+    const titlePart = target?.headline || `Story #${targetId}`;
+    label.textContent = datePart ? `↳ Earlier (${datePart}): ${titlePart}` : `↳ Earlier: ${titlePart}`;
+    row.append(label);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "btn btn-ghost btn-sm";
+    removeBtn.textContent = "Remove";
+    removeBtn.disabled = !editable;
+    removeBtn.addEventListener("click", () => {
+      state.earlierDraftIds = (state.earlierDraftIds || []).filter((id) => id !== targetId);
+      renderFollowsCurrent();
+      renderFollowsCandidates();
+    });
+    row.append(removeBtn);
+
+    els.liveEditFollowsSelected.append(row);
+  }
+}
+
+function formatFollowsGap(newerIso, olderIso) {
+  const a = new Date(newerIso).getTime();
+  const b = new Date(olderIso).getTime();
+  if (Number.isNaN(a) || Number.isNaN(b)) return "";
+  const hours = Math.round(Math.abs(a - b) / 36e5);
+  if (hours < 1) return "same hr";
+  if (hours < 24) return `${hours}h earlier`;
+  const days = Math.round(hours / 24);
+  return `${days}d earlier`;
+}
+
+function renderFollowsCandidates() {
+  if (!els.liveEditFollowsList || !state.selected) return;
+  els.liveEditFollowsList.replaceChildren();
+
+  const item = state.selected;
+  const myId = Number(item.id);
+  const srcMs = new Date(item.published_at).getTime();
+  const includeOlder = Boolean(els.liveEditFollowsOlder?.checked);
+  const query = String(els.liveEditFollowsSearch?.value || "").trim().toLowerCase();
+  const maxWindowMs = 48 * 3600 * 1000;
+  const selectedIds = Array.isArray(state.earlierDraftIds) ? state.earlierDraftIds : [];
+  const atLimit = selectedIds.length >= MAX_EARLIER_LINKS;
+
+  if (atLimit) {
+    const note = document.createElement("p");
+    note.className = "follows-limit-note";
+    note.textContent = `Maximum ${MAX_EARLIER_LINKS} earlier stories linked — remove one above to add another.`;
+    els.liveEditFollowsList.append(note);
+  }
+
+  const candidates = state.items
+    .filter((candidate) => {
+      const cid = Number(candidate.id);
+      if (!Number.isInteger(cid) || cid <= 0) return false;
+      if (cid === myId) return false;
+      if (candidate.status && candidate.status !== "published") return false;
+      // Exclude direct reverse links to prevent circular references.
+      const candEarlier = Array.isArray(candidate.earlier_story_ids) ? candidate.earlier_story_ids.map(Number) : [];
+      if (Number(candidate.follows_item_id) === myId || candEarlier.includes(myId)) return false;
+
+      const ms = new Date(candidate.published_at).getTime();
+      if (!Number.isNaN(srcMs) && !Number.isNaN(ms)) {
+        if (ms > srcMs) return false;
+        if (!includeOlder && srcMs - ms > maxWindowMs) return false;
+      }
+      if (query) {
+        const hay = `${candidate.headline || ""} ${candidate.source_name || ""} ${candidate.blurb || ""}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    })
+    .slice(0, 40);
+
+  if (!candidates.length) {
+    const empty = document.createElement("p");
+    empty.className = "follows-empty";
+    empty.textContent = includeOlder
+      ? "No earlier published stories match your search."
+      : "No earlier stories in the past 48 hours match. Check “Include older than 48h” to widen.";
+    els.liveEditFollowsList.append(empty);
+    return;
+  }
+
+  for (const candidate of candidates) {
+    const cid = Number(candidate.id);
+    const selected = selectedIds.includes(cid);
+
+    const row = document.createElement("div");
+    row.className = selected ? "follows-candidate selected" : "follows-candidate";
+
+    const main = document.createElement("div");
+    main.className = "follows-candidate-main";
+
+    const title = document.createElement("div");
+    title.className = "follows-candidate-title";
+    title.textContent = candidate.headline || candidate.blurb?.slice(0, 80) || `Item #${cid}`;
+    main.append(title);
+
+    const meta = document.createElement("span");
+    meta.className = "follows-candidate-meta";
+    meta.textContent = [formatFollowsGap(item.published_at, candidate.published_at), candidate.source_name || ""].filter(Boolean).join(" · ");
+    main.append(meta);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = selected ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm";
+    btn.textContent = selected ? "Added" : "Add";
+    btn.disabled = selected || atLimit;
+    btn.addEventListener("click", () => {
+      if (selectedIds.includes(cid) || (state.earlierDraftIds || []).length >= MAX_EARLIER_LINKS) return;
+      state.earlierDraftIds = [...(state.earlierDraftIds || []), cid];
+      renderFollowsCurrent();
+      renderFollowsCandidates();
+    });
+
+    row.append(main, btn);
+    els.liveEditFollowsList.append(row);
+  }
 }
 
 async function loadItemHistory(item) {
@@ -2692,6 +2889,13 @@ async function saveLiveEditor() {
     payload.scheduledAt = null;
   }
 
+  const nextEarlierIds = [...(state.earlierDraftIds || [])].map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, MAX_EARLIER_LINKS);
+  const initialEarlierIds = [...(state.initialEarlierIds || [])].map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const followsChanged = JSON.stringify([...nextEarlierIds].sort((a, b) => a - b)) !== JSON.stringify([...initialEarlierIds].sort((a, b) => a - b));
+  if (followsChanged) {
+    payload.earlier_story_ids = nextEarlierIds;
+  }
+
   if (!payload.blurb || !payload.sourceName || !payload.sourceUrl || !payload.category) {
     setLiveEditStatus("Missing fields", "Blurb, source, URL and category are required.");
     return;
@@ -2716,11 +2920,23 @@ async function saveLiveEditor() {
     if (updated) {
       const idx = state.items.findIndex((candidate) => String(candidate.id) === String(item.id));
       if (idx >= 0) state.items[idx] = { ...state.items[idx], ...updated };
+      state.selected = { ...state.selected, ...updated };
+      const savedIds = Array.isArray(updated.earlier_story_ids)
+        ? updated.earlier_story_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+        : [];
+      state.initialEarlierIds = [...savedIds];
+      state.earlierDraftIds = [...savedIds];
+      renderFollowsCurrent();
+      renderFollowsCandidates();
     }
     setLiveEditStatus("Saved", `Item ${item.id} updated`);
     els.liveEditReadbackStatus.textContent = "Saved";
     els.liveEditReadbackOutput.textContent = JSON.stringify(result, null, 2);
-    filterItems();
+    if (followsChanged) {
+      await loadItems();
+    } else {
+      filterItems();
+    }
     setStatus("Saved", `Item ${item.id} updated`);
   } catch (error) {
     setLiveEditStatus("Error", error.message);

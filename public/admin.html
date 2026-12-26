@@ -15,7 +15,7 @@
   <script>
     document.documentElement.dataset.theme = "light";
   </script>
-  <link rel="stylesheet" href="/admin.css?v=20261225-analytics-wrap">
+  <link rel="stylesheet" href="/admin.css?v=20261226-story-links-v2">
 </head>
 <body class="logged-out">
   <div class="app">
@@ -408,6 +408,26 @@
                     <label for="live-edit-tags">Tags <span class="label-hint">(comma separated)</span></label>
                     <input id="live-edit-tags" class="input" type="text">
                   </div>
+                </div>
+
+                <div class="field follows-field">
+                  <label for="live-edit-follows-search">Link earlier stories <span class="label-hint">(optional · up to 3 · major developments only)</span></label>
+                  <div id="live-edit-follows-selected" class="follows-selected-list">
+                    <span class="follows-current-text is-empty">No earlier stories linked.</span>
+                  </div>
+                  <details id="live-edit-follows-wrap" class="follows-picker-wrap">
+                    <summary id="live-edit-follows-summary">Add earlier story</summary>
+                    <div class="follows-picker-body">
+                      <div class="follows-picker-controls">
+                        <input id="live-edit-follows-search" class="input" type="search" placeholder="Search past 48h stories...">
+                        <label class="follows-older-toggle">
+                          <input id="live-edit-follows-older" type="checkbox">
+                          <span>Include older than 48h</span>
+                        </label>
+                      </div>
+                      <div id="live-edit-follows-list" class="follows-list"></div>
+                    </div>
+                  </details>
                 </div>
 
                 <div id="live-edit-status" class="edit-status" hidden></div>
@@ -1001,6 +1021,6 @@
     <button id="mobile-refresh-button" type="button">Refresh</button>
   </nav>
 
-  <script src="/admin.js?v=20261225-analytics-wrap" defer></script>
+  <script src="/admin.js?v=20261226-story-links-v2" defer></script>
 </body>
 </html>
