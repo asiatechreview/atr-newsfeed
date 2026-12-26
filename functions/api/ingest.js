@@ -28,7 +28,9 @@ function json(payload, status = 200) {
   });
 }
 
-export async function onRequestPost({ env, request, waitUntil }) {
+export async function onRequestPost(context) {
+  const { env, request } = context;
+  const waitUntil = typeof context.waitUntil === "function" ? context.waitUntil.bind(context) : null;
   const actor = await getActor(env, request);
   if (!actor) return json({ error: "Unauthorized" }, 401);
 
