@@ -358,6 +358,12 @@ const els = {
   categoriesListCount: document.querySelector("#categories-list-count"),
   categoriesBody: document.querySelector("#categories-body"),
   categoryAddForm: document.querySelector("#category-add-form"),
+  backfillPending: document.querySelector("#backfill-pending"),
+  backfillPreviewBtn: document.querySelector("#backfill-preview-btn"),
+  backfillRunBtn: document.querySelector("#backfill-run-btn"),
+  backfillStopBtn: document.querySelector("#backfill-stop-btn"),
+  backfillStatus: document.querySelector("#backfill-status"),
+  backfillResults: document.querySelector("#backfill-results"),
   categoryNameInput: document.querySelector("#category-name-input"),
   categoryPatternInput: document.querySelector("#category-pattern-input"),
   sourcesBody: document.querySelector("#sources-body"),
@@ -839,6 +845,12 @@ els.categoryAddForm.addEventListener("submit", (event) => {
     els.categoryPatternInput.value = "";
   });
 });
+els.backfillPreviewBtn?.addEventListener("click", () => runQwenBackfill({ dryRun: true }));
+els.backfillRunBtn?.addEventListener("click", () => runQwenBackfill({ dryRun: false }));
+els.backfillStopBtn?.addEventListener("click", () => {
+  state.backfillAbort = true;
+  if (els.backfillStatus) els.backfillStatus.textContent = "Stopping after current batch…";
+});
 els.newsletterReload.addEventListener("click", () => {
   resetNewsletterEditing();
   loadLatestSubstackPost();
@@ -1163,7 +1175,127 @@ function renderSources(items, summary = {}) {
   els.sourcesNextPage.disabled = end >= total;
 }
 
+async function loadBackfillPending() {
+  if (!els.backfillPending) return;
+  try {
+    const response = await fetch(`/api/admin/backfill-categories?days=45&_=${Date.now()}`, {
+      headers: { accept: "application/json", "cache-control": "no-cache" },
+      credentials: "same-origin"
+    });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (data && data.ok) {
+      els.backfillPending.textContent = `${data.pending} pending`;
+    }
+  } catch {
+    // Non-blocking badge.
+  }
+}
+
+function appendBackfillRows(results, dryRun) {
+  if (!els.backfillResults || !Array.isArray(results) || !results.length) return;
+  els.backfillResults.hidden = false;
+  for (const r of results) {
+    const row = document.createElement("div");
+    row.className = "backfill-row";
+
+    const title = document.createElement("div");
+    title.className = "backfill-row-title";
+    title.textContent = `#${r.id} · ${r.headline || "Untitled"}`;
+
+    const meta = document.createElement("div");
+    meta.className = r.changed ? "backfill-row-meta is-changed" : "backfill-row-meta";
+    const catPart = r.new_category !== r.old_category
+      ? `${r.old_category} → ${r.new_category}`
+      : r.new_category;
+    const countryPart = r.new_country && r.new_country !== r.old_country
+      ? ` · +${r.new_country}`
+      : (r.new_country ? ` · ${r.new_country}` : "");
+    const prefix = dryRun ? "[preview] " : "";
+    meta.textContent = `${prefix}${catPart}${countryPart}`;
+
+    row.append(title, meta);
+    els.backfillResults.append(row);
+  }
+}
+
+async function runQwenBackfill({ dryRun = false } = {}) {
+  if (state.backfillRunning) return;
+  state.backfillRunning = true;
+  state.backfillAbort = false;
+
+  if (els.backfillPreviewBtn) els.backfillPreviewBtn.disabled = true;
+  if (els.backfillRunBtn) els.backfillRunBtn.disabled = true;
+  if (els.backfillStopBtn) els.backfillStopBtn.hidden = dryRun;
+  if (els.backfillStatus) {
+    els.backfillStatus.hidden = false;
+    els.backfillStatus.textContent = dryRun ? "Previewing 10 items with Qwen…" : "Starting Qwen backfill (last 45 days)…";
+  }
+  if (els.backfillResults) {
+    els.backfillResults.replaceChildren();
+    els.backfillResults.hidden = true;
+  }
+
+  let totalProcessed = 0;
+  let totalUpdated = 0;
+  let skipIds = [];
+
+  try {
+    while (!state.backfillAbort) {
+      const response = await fetch("/api/admin/backfill-categories", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ days: 45, limit: 10, dry_run: dryRun, skip_ids: skipIds })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || `Request failed (${response.status})`);
+      }
+
+      totalProcessed += Number(data.processed || 0);
+      totalUpdated += Number(data.updated || 0);
+      if (Array.isArray(data.skip_ids) && data.skip_ids.length) {
+        skipIds = [...skipIds, ...data.skip_ids];
+      }
+      appendBackfillRows(data.results || [], dryRun);
+
+      if (els.backfillPending && data.remaining != null) {
+        els.backfillPending.textContent = `${data.remaining} pending`;
+      }
+      if (els.backfillStatus) {
+        els.backfillStatus.textContent = dryRun
+          ? `Previewed ${totalProcessed} items (${data.remaining} more remaining).`
+          : `Sorted ${totalUpdated} of ${totalProcessed} checked · ${data.remaining} remaining…`;
+      }
+
+      if (dryRun || !data.processed || !data.remaining) break;
+    }
+
+    if (!dryRun && els.backfillStatus) {
+      els.backfillStatus.textContent = state.backfillAbort
+        ? `Stopped. Updated ${totalUpdated} of ${totalProcessed} checked.`
+        : `Done. Updated ${totalUpdated} of ${totalProcessed} checked.`;
+    }
+    if (!dryRun) {
+      loadCategories();
+      if (typeof loadItems === "function") loadItems();
+    }
+  } catch (error) {
+    if (els.backfillStatus) {
+      els.backfillStatus.textContent = `Error: ${error?.message || "Backfill failed"}`;
+    }
+  } finally {
+    state.backfillRunning = false;
+    state.backfillAbort = false;
+    if (els.backfillPreviewBtn) els.backfillPreviewBtn.disabled = false;
+    if (els.backfillRunBtn) els.backfillRunBtn.disabled = false;
+    if (els.backfillStopBtn) els.backfillStopBtn.hidden = true;
+  }
+}
+
 async function loadCategories() {
+  loadBackfillPending();
   beginLoad();
   try {
     const response = await fetch(`/api/admin/categories?_=${Date.now()}`, {

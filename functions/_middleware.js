@@ -29,6 +29,7 @@ const DASHBOARD_PATHS = new Set([
   "/api/auth/profile",
   "/api/auth/users",
   "/api/admin/categories",
+  "/api/admin/backfill-categories",
   "/api/admin/sources",
   "/api/site-content/newsletter/refresh",
   "/api/ai-assist",

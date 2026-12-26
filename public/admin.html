@@ -15,7 +15,7 @@
   <script>
     document.documentElement.dataset.theme = "light";
   </script>
-  <link rel="stylesheet" href="/admin.css?v=20261226-context-suggestions">
+  <link rel="stylesheet" href="/admin.css?v=20261226-qwen-backfill">
 </head>
 <body class="logged-out">
   <div class="app">
@@ -539,6 +539,20 @@
               <input id="category-pattern-input" class="input" type="text" placeholder="Inference pattern (optional, e.g. \b(robot|humanoid)\b)">
               <button class="btn btn-primary" type="submit">Add</button>
             </form>
+          </div>
+
+          <div class="card" id="qwen-backfill-card">
+            <div class="card-head">
+              <div class="card-title">Sort “Other news” &amp; missing regions with Qwen <small id="backfill-pending">-</small></div>
+            </div>
+            <p class="card-sub">Checks published items from the last 45 days that are marked “Other news” or missing a region tag, and assigns event-first categories and regions using Cloudflare Qwen. Never overwrites existing categories or manually set regions.</p>
+            <div class="backfill-actions">
+              <button id="backfill-preview-btn" class="btn btn-ghost" type="button">Preview 10 (dry run)</button>
+              <button id="backfill-run-btn" class="btn btn-primary" type="button">Sort all (last 45d)</button>
+              <button id="backfill-stop-btn" class="btn btn-danger" type="button" hidden>Stop</button>
+            </div>
+            <p id="backfill-status" class="backfill-status" hidden></p>
+            <div id="backfill-results" class="backfill-results" hidden></div>
           </div>
 
           <div class="card">
@@ -1086,6 +1100,6 @@
     <button id="mobile-refresh-button" type="button">Refresh</button>
   </nav>
 
-  <script src="/admin.js?v=20261226-traffic-devices" defer></script>
+  <script src="/admin.js?v=20261226-qwen-backfill" defer></script>
 </body>
 </html>
