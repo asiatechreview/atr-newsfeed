@@ -828,10 +828,14 @@ export async function ingestItem(env, request, { blurb, url, label, headline, po
         headline || item.headline || "",
         blurb
       );
-      if (typeof waitUntil === "function") {
-        waitUntil(enrichPromise);
-      } else {
-        // Fallback if caller did not pass waitUntil (e.g. direct unit invocation).
+      try {
+        if (typeof waitUntil === "function") {
+          waitUntil(enrichPromise);
+        } else {
+          // Fallback if caller did not pass waitUntil (e.g. direct unit invocation).
+          enrichPromise.catch(() => {});
+        }
+      } catch {
         enrichPromise.catch(() => {});
       }
     }
@@ -881,7 +885,7 @@ function senderName(message) {
   return from.username || null;
 }
 
-async function processPost(env, request, chatId, url, blurb, label, replyTo = null, postedBy = null, suppliedHeadline = null, skipDuplicateCheck = false, countryOverride = null) {
+async function processPost(env, request, chatId, url, blurb, label, replyTo = null, postedBy = null, suppliedHeadline = null, skipDuplicateCheck = false, countryOverride = null, waitUntil = null) {
   // Use an editor-supplied title when present; otherwise generate a
   // scan-first headline from the supplied blurb.
   let headline = suppliedHeadline ? cleanHeadlineOutput(suppliedHeadline) : "";
@@ -1159,7 +1163,9 @@ async function handleManualSubstackCardRefresh(env, chatId, url, replyTo = null)
   }
 }
 
-export async function onRequestPost({ env, request, waitUntil }) {
+export async function onRequestPost(context) {
+  const { env, request } = context;
+  const waitUntil = typeof context.waitUntil === "function" ? context.waitUntil.bind(context) : null;
   // 1. Validate the webhook secret token (set via setWebhook secret_token).
   const secretHeader = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
   if (!env.TELEGRAM_WEBHOOK_SECRET || secretHeader !== env.TELEGRAM_WEBHOOK_SECRET) {
@@ -1381,7 +1387,7 @@ export async function onRequestPost({ env, request, waitUntil }) {
 
   if (label) {
     // Known publisher: process immediately.
-    await processPost(env, request, chatId, url, blurb, label, null, senderName(message), suppliedHeadline);
+    await processPost(env, request, chatId, url, blurb, label, null, senderName(message), suppliedHeadline, false, null, waitUntil);
     return json({ ok: true });
   }
 
