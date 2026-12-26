@@ -612,11 +612,93 @@ export async function monthlyDocInfo(env, state, notifyFn) {
 }
 
 // ---------------------------------------------------------------------------
+const MAX_GATHER_HISTORY = 20;
+
+function normalizeGatherSource(rawSource, mode) {
+  const s = String(rawSource || "").trim().toLowerCase();
+  if (s === "telegram" || s === "admin_ingest" || s === "scheduled") return s;
+  if (mode === "scheduled") return "scheduled";
+  return "";
+}
+
+function appendGatherHistory(state, entry) {
+  const existing = Array.isArray(state.history) ? state.history : [];
+  state.history = [entry, ...existing].slice(0, MAX_GATHER_HISTORY);
+}
+
+// Returns up to `limit` most recent gather runs, newest first.
+// Combines explicit `state.history` entries with older `state.exports` records
+// so recent past runs (including Telegram /gather runs before history tracking
+// existed) show up immediately.
+export async function readRecentGathers(env, limit = 5) {
+  const cap = Math.max(1, Math.min(20, Number(limit) || 5));
+  const state = await readGatherState(env);
+  const history = Array.isArray(state.history) ? state.history : [];
+  const results = [];
+  const seenKey = new Set();
+
+  for (const entry of history) {
+    if (!entry || typeof entry !== "object") continue;
+    const completedAt = String(entry.completed_at || "").trim();
+    const dates = entry.dates && typeof entry.dates === "object" ? entry.dates : {};
+    const primaryDate = entry.date || Object.keys(dates).sort().pop() || null;
+    if (completedAt) seenKey.add(`${primaryDate || ""}|${completedAt.slice(0, 19)}`);
+    results.push({
+      date: primaryDate,
+      dates,
+      items: Number.isFinite(Number(entry.items))
+        ? Number(entry.items)
+        : Object.values(dates).reduce((sum, n) => sum + Number(n || 0), 0),
+      links_read_back: entry.links_read_back ?? null,
+      status: entry.status === "error" ? "error" : "success",
+      source: entry.source || "",
+      mode: entry.mode || "manual",
+      actor: entry.actor || null,
+      error: entry.error ? String(entry.error).slice(0, 200) : null,
+      completed_at: completedAt || null
+    });
+  }
+
+  // Backfill older runs from `state.exports` (keyed by IST day).
+  const exportsMap = state.exports && typeof state.exports === "object" ? state.exports : {};
+  for (const [day, exp] of Object.entries(exportsMap)) {
+    if (!exp || typeof exp !== "object") continue;
+    const completedAt = String(exp.completed_at || "").trim();
+    const key = `${day}|${completedAt.slice(0, 19)}`;
+    if (seenKey.has(key)) continue;
+    // Skip if a history entry already recorded the exact same day within this run.
+    if (results.some((r) => r.date === day && r.completed_at && completedAt && Math.abs(new Date(r.completed_at) - new Date(completedAt)) < 60000)) {
+      continue;
+    }
+    results.push({
+      date: day,
+      dates: { [day]: Number(exp.items_found || 0) },
+      items: Number(exp.items_found || 0),
+      links_read_back: exp.links_read_back ?? null,
+      status: exp.status === "error" ? "error" : "success",
+      source: normalizeGatherSource(exp.source, exp.mode),
+      mode: exp.mode || "manual",
+      actor: exp.actor || null,
+      error: null,
+      completed_at: completedAt || null
+    });
+  }
+
+  results.sort((a, b) => {
+    const ta = a.completed_at ? new Date(a.completed_at).getTime() : 0;
+    const tb = b.completed_at ? new Date(b.completed_at).getTime() : 0;
+    return tb - ta;
+  });
+
+  return results.slice(0, cap);
+}
+
 // Main gather run
 // ---------------------------------------------------------------------------
 
 export async function runGather(env, options = {}) {
-  const { date = null, force = false, mode = "manual" } = options;
+  const { date = null, force = false, mode = "manual", source = "", actor = null } = options;
+  const runSource = normalizeGatherSource(source, mode);
   const state = await readGatherState(env);
   const rawItems = await fetchApiItems();
   const parsed = parseItems(rawItems);
@@ -626,76 +708,118 @@ export async function runGather(env, options = {}) {
   const summary = {
     doc_id: state.doc?.docId || DEFAULT_DOC_ID,
     mode,
+    source: runSource,
     checkpoint: checkpoint ? checkpoint.toISOString() : null
   };
 
-  // Resolve the active monthly doc (creates + shares a new one at rollover).
-  const docResult = await monthlyDocInfo(env, state, options.notifyFn);
-  const docId = docResult.docId;
-  summary.doc_id = docId;
-
   let groups = {};
   let newCheckpoint = checkpoint;
-
-  if (date) {
-    const day = date;
-    const items = selectItemsForDay(rawItems, day);
-    groups = items.length ? { [day]: items } : {};
-    newCheckpoint = checkpoint;
-    summary.explicit_date = day;
-  } else if (!checkpoint) {
-    const day = previousIstDayKey();
-    const items = selectItemsForDay(rawItems, day);
-    groups = items.length ? { [day]: items } : {};
-    newCheckpoint = new Date(Date.now() - IST_OFFSET_MS);
-    summary.initial_run = true;
-  } else {
-    const items = parsed.filter((item) => checkpoint.getTime() < item.published_at.getTime() && item.published_at.getTime() <= now.getTime());
-    for (const item of items) {
-      const istDay = istDateKey(item.published_at);
-      (groups[istDay] = groups[istDay] || []).push(item);
-    }
-    for (const day of Object.keys(groups)) {
-      groups[day].sort((a, b) => a.published_at.getTime() - b.published_at.getTime());
-    }
-    newCheckpoint = items.length
-      ? new Date(Math.max(...items.map((item) => item.published_at.getTime())))
-      : checkpoint;
-  }
-
-  summary.dates = {};
-  for (const day of Object.keys(groups).sort()) {
-    summary.dates[day] = groups[day].length;
-  }
-
-  const accessToken = await googleAccessToken(env);
-  // Google Docs stores DocumentStyle per tab. Reconcile every tab on each
-  // run so old documents and manually added tabs cannot remain paginated.
-  await ensurePagelessTabs(accessToken, docId);
   let totalLinks = 0;
-  for (const day of Object.keys(groups).sort()) {
-    const items = groups[day];
-    const title = tabTitleFor(day);
-    const target = await getOrCreateTab(accessToken, docId, title);
-    const writeResult = await writeTab(accessToken, docId, target, items, force);
-    totalLinks += writeResult.links_read_back || 0;
-    state.exports = state.exports || {};
-    state.exports[day] = {
+
+  try {
+    // Resolve the active monthly doc (creates + shares a new one at rollover).
+    const docResult = await monthlyDocInfo(env, state, options.notifyFn);
+    const docId = docResult.docId;
+    summary.doc_id = docId;
+
+    if (date) {
+      const day = date;
+      const items = selectItemsForDay(rawItems, day);
+      groups = items.length ? { [day]: items } : {};
+      newCheckpoint = checkpoint;
+      summary.explicit_date = day;
+    } else if (!checkpoint) {
+      const day = previousIstDayKey();
+      const items = selectItemsForDay(rawItems, day);
+      groups = items.length ? { [day]: items } : {};
+      newCheckpoint = new Date(Date.now() - IST_OFFSET_MS);
+      summary.initial_run = true;
+    } else {
+      const items = parsed.filter((item) => checkpoint.getTime() < item.published_at.getTime() && item.published_at.getTime() <= now.getTime());
+      for (const item of items) {
+        const istDay = istDateKey(item.published_at);
+        (groups[istDay] = groups[istDay] || []).push(item);
+      }
+      for (const day of Object.keys(groups)) {
+        groups[day].sort((a, b) => a.published_at.getTime() - b.published_at.getTime());
+      }
+      newCheckpoint = items.length
+        ? new Date(Math.max(...items.map((item) => item.published_at.getTime())))
+        : checkpoint;
+    }
+
+    summary.dates = {};
+    for (const day of Object.keys(groups).sort()) {
+      summary.dates[day] = groups[day].length;
+    }
+
+    const accessToken = await googleAccessToken(env);
+    // Google Docs stores DocumentStyle per tab. Reconcile every tab on each
+    // run so old documents and manually added tabs cannot remain paginated.
+    await ensurePagelessTabs(accessToken, docId);
+    for (const day of Object.keys(groups).sort()) {
+      const items = groups[day];
+      const title = tabTitleFor(day);
+      const target = await getOrCreateTab(accessToken, docId, title);
+      const writeResult = await writeTab(accessToken, docId, target, items, force);
+      totalLinks += writeResult.links_read_back || 0;
+      state.exports = state.exports || {};
+      state.exports[day] = {
+        status: "success",
+        mode,
+        source: runSource,
+        actor: actor || null,
+        completed_at: new Date().toISOString(),
+        tab_title: title,
+        items_found: items.length,
+        links_read_back: writeResult.links_read_back
+      };
+      await writeGatherState(env, state);
+    }
+    summary.links_read_back = totalLinks;
+
+    if (newCheckpoint) {
+      state.checkpoint = newCheckpoint.toISOString();
+    }
+
+    const dateKeys = Object.keys(summary.dates || {}).sort();
+    const totalItems = Object.values(summary.dates || {}).reduce((sum, n) => sum + Number(n || 0), 0);
+    appendGatherHistory(state, {
+      date: summary.explicit_date || dateKeys[dateKeys.length - 1] || null,
+      dates: summary.dates || {},
+      items: totalItems,
+      links_read_back: totalLinks,
       status: "success",
+      source: runSource,
       mode,
-      completed_at: new Date().toISOString(),
-      tab_title: title,
-      items_found: items.length,
-      links_read_back: writeResult.links_read_back
-    };
+      actor: actor || null,
+      error: null,
+      completed_at: new Date().toISOString()
+    });
     await writeGatherState(env, state);
-  }
-  summary.links_read_back = totalLinks;
 
-  if (newCheckpoint) {
-    state.checkpoint = newCheckpoint.toISOString();
-    await writeGatherState(env, state);
+    return summary;
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 200);
+    const dateKeys = Object.keys(summary.dates || {}).sort();
+    const totalItems = Object.values(summary.dates || {}).reduce((sum, n) => sum + Number(n || 0), 0);
+    appendGatherHistory(state, {
+      date: date || summary.explicit_date || dateKeys[dateKeys.length - 1] || null,
+      dates: summary.dates || {},
+      items: totalItems,
+      links_read_back: totalLinks || null,
+      status: "error",
+      source: runSource,
+      mode,
+      actor: actor || null,
+      error: message,
+      completed_at: new Date().toISOString()
+    });
+    try {
+      await writeGatherState(env, state);
+    } catch {
+      // Never mask the original gather error.
+    }
+    throw error;
   }
-
-  return summary;
 }

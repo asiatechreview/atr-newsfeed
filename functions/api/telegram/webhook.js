@@ -984,6 +984,7 @@ async function handleGatherCommand(env, request, chatId, text, replyTo = null) {
     const summary = await runGather(env, {
       date,
       mode: "manual",
+      source: "telegram",
       notifyFn: (msg) => sendGroupMessage(env, chatId, msg)
     });
     const dateLine = summary.explicit_date
