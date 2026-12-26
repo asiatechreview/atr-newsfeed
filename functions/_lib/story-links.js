@@ -1,4 +1,5 @@
 export const MAX_EARLIER_LINKS = 3;
+export const MAX_TOTAL_LINKS = MAX_EARLIER_LINKS;
 
 const initializedDbs = new WeakSet();
 
@@ -33,6 +34,25 @@ export async function ensureStoryLinksSchema(env) {
     await db.prepare(
       "CREATE INDEX IF NOT EXISTS idx_story_links_related ON story_links (related_story_id)"
     ).run();
+  } catch {
+    // Best-effort schema init; calling paths handle missing table gracefully.
+  }
+
+  try {
+    await db.prepare(
+      `CREATE TABLE IF NOT EXISTS story_external_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        story_id INTEGER NOT NULL,
+        url TEXT NOT NULL,
+        label TEXT NOT NULL,
+        link_date TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      )`
+    ).run();
+    await db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_story_external_links_story ON story_external_links (story_id, sort_order, id)"
+    ).run();
     initializedDbs.add(db);
   } catch {
     // Best-effort schema init; calling paths handle missing table gracefully.
@@ -61,10 +81,13 @@ function compareChronological(a, b) {
 
 // Attaches `earlier_story_ids`, `earlier_stories`, `earlier_story`, and
 // `follow_ups` onto each item in-place using compact batched queries.
+// External context links are ONLY attached when `options.includeExternal` is true
+// (website & admin `/api/items`), keeping RSS/JSON/`/api/v1` feeds clean.
 // Fails silently so story links can never disrupt the public feed.
-export async function attachStoryLinks(env, items) {
+export async function attachStoryLinks(env, items, options = {}) {
   const db = env?.ATR_FEED_DB;
   if (!db || !Array.isArray(items) || !items.length) return items;
+  const includeExternal = Boolean(options?.includeExternal);
 
   for (const item of items) {
     if (item.follows_item_id === undefined) item.follows_item_id = null;
@@ -72,6 +95,7 @@ export async function attachStoryLinks(env, items) {
     item.earlier_stories = [];
     item.earlier_story = null;
     item.follow_ups = [];
+    if (includeExternal) item.external_links = [];
   }
 
   try {
@@ -183,6 +207,28 @@ export async function attachStoryLinks(env, items) {
       item.follows_item_id = item.earlier_story_ids[0] ?? null;
       item.follow_ups = followUps;
     }
+
+    if (includeExternal) {
+      const extRes = await db.prepare(
+        `SELECT id, story_id, url, label, link_date, sort_order
+         FROM story_external_links
+         ORDER BY sort_order ASC, id ASC`
+      ).all();
+      const extByStory = new Map();
+      for (const row of extRes.results || []) {
+        const sKey = String(row.story_id);
+        if (!extByStory.has(sKey)) extByStory.set(sKey, []);
+        extByStory.get(sKey).push({
+          id: row.id,
+          url: row.url || "",
+          label: row.label || "",
+          link_date: row.link_date || null
+        });
+      }
+      for (const item of items) {
+        item.external_links = extByStory.get(String(item.id)) || [];
+      }
+    }
   } catch {
     // Keep empty defaults if anything goes wrong.
   }
@@ -282,4 +328,123 @@ export async function validateFollowsTarget(env, itemId, rawValue) {
   const result = await validateEarlierLinks(env, itemId, rawValue);
   if (!result.ok) return result;
   return { ok: true, value: result.value[0] ?? null };
+}
+
+export const MAX_EXTERNAL_LABEL_LENGTH = 120;
+export const MAX_EXTERNAL_URL_LENGTH = 500;
+
+function normalizeExternalUrl(raw) {
+  const str = String(raw || "").trim();
+  if (!str) return null;
+  if (str.length > MAX_EXTERNAL_URL_LENGTH) return { error: `External link URL must be under ${MAX_EXTERNAL_URL_LENGTH} characters` };
+  let parsed;
+  try {
+    parsed = new URL(str);
+  } catch {
+    return { error: "Each external link URL must be a valid http:// or https:// address" };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { error: "Each external link URL must start with http:// or https://" };
+  }
+  return { url: parsed.href };
+}
+
+function normalizeExternalDate(raw) {
+  const str = String(raw || "").trim();
+  if (!str) return { value: null };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const d = new Date(`${str}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === str) {
+      return { value: str };
+    }
+    return { error: "External link date must be a valid YYYY-MM-DD date" };
+  }
+  return { error: "External link date must use YYYY-MM-DD format" };
+}
+
+export function validateExternalLinks(rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === "") {
+    return { ok: true, value: [] };
+  }
+  if (!Array.isArray(rawValue)) {
+    return { ok: false, error: "external_links must be an array" };
+  }
+
+  const out = [];
+  const seenUrls = new Set();
+
+  for (const entry of rawValue) {
+    if (!entry || typeof entry !== "object") {
+      return { ok: false, error: "Each external link must include a url and label" };
+    }
+    const urlCheck = normalizeExternalUrl(entry.url);
+    if (!urlCheck || urlCheck.error) {
+      return { ok: false, error: urlCheck?.error || "Each external link needs a valid URL" };
+    }
+    const label = String(entry.label || "").replace(/\s+/g, " ").trim();
+    if (!label) {
+      return { ok: false, error: "Each external link needs a short label" };
+    }
+    if (label.length > MAX_EXTERNAL_LABEL_LENGTH) {
+      return { ok: false, error: `External link label must be ${MAX_EXTERNAL_LABEL_LENGTH} characters or fewer` };
+    }
+    const dateCheck = normalizeExternalDate(entry.link_date ?? entry.linkDate ?? entry.date ?? "");
+    if (dateCheck.error) {
+      return { ok: false, error: dateCheck.error };
+    }
+
+    const dedupeKey = urlCheck.url.toLowerCase();
+    if (seenUrls.has(dedupeKey)) continue;
+    seenUrls.add(dedupeKey);
+
+    out.push({
+      url: urlCheck.url,
+      label,
+      link_date: dateCheck.value
+    });
+  }
+
+  if (out.length > MAX_TOTAL_LINKS) {
+    return { ok: false, error: `You can add up to ${MAX_TOTAL_LINKS} context links total` };
+  }
+
+  return { ok: true, value: out };
+}
+
+export async function saveExternalLinks(env, itemId, links) {
+  await ensureStoryLinksSchema(env);
+  const db = env.ATR_FEED_DB;
+  const storyId = Number(itemId);
+  const statements = [
+    db.prepare("DELETE FROM story_external_links WHERE story_id = ?").bind(storyId)
+  ];
+  links.forEach((link, idx) => {
+    statements.push(
+      db.prepare(
+        "INSERT INTO story_external_links (story_id, url, label, link_date, sort_order) VALUES (?, ?, ?, ?, ?)"
+      ).bind(storyId, link.url, link.label, link.link_date || null, idx)
+    );
+  });
+  await db.batch(statements);
+}
+
+export async function getCurrentLinkCounts(env, itemId) {
+  await ensureStoryLinksSchema(env);
+  const db = env.ATR_FEED_DB;
+  const storyId = Number(itemId);
+  let earlier = 0;
+  let external = 0;
+  try {
+    const r = await db.prepare("SELECT COUNT(*) AS c FROM story_links WHERE story_id = ?").bind(storyId).first();
+    earlier = Number(r?.c || 0);
+  } catch {
+    earlier = 0;
+  }
+  try {
+    const r = await db.prepare("SELECT COUNT(*) AS c FROM story_external_links WHERE story_id = ?").bind(storyId).first();
+    external = Number(r?.c || 0);
+  } catch {
+    external = 0;
+  }
+  return { earlier, external };
 }
