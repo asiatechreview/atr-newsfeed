@@ -1,8 +1,8 @@
 import { getActor } from "../../_lib/admin-auth.js";
-import { checkSemanticDuplicates, runQwen, suggestTags } from "../../_lib/qwen-assist.js";
+import { checkSemanticDuplicates, hasGeminiKey, runGemini, suggestTagsBatch } from "../../_lib/qwen-assist.js";
 import { writeOperationalEvent } from "../../_lib/operational-log.js";
 
-// Admin-only experimental Qwen Tools endpoint (demo tab inside /admin).
+// Admin-only AI Tools endpoint (Gemini Helium) inside /admin.
 // Groups:
 //   1. Data cleanup & quality checks:
 //      - audit_outlets    { days?, limit? }
@@ -202,8 +202,8 @@ export async function onRequestPost({ env, request }) {
   const actor = await getActor(env, request);
   if (!actor) return json({ error: "Unauthorized" }, 401);
 
-  if (!env?.WORKERS_AI_ACCOUNT_ID || !env?.WORKERS_AI_TOKEN) {
-    return json({ ok: false, error: "Workers AI credentials are not configured." }, 503);
+  if (!hasGeminiKey(env)) {
+    return json({ ok: false, error: "GEMINI_API_KEY is not configured in Cloudflare Pages." }, 503);
   }
 
   let body = {};
@@ -245,7 +245,7 @@ export async function onRequestPost({ env, request }) {
 Flag ONLY genuine mismatches where the label clearly names the WRONG publisher or company for that domain (for example ft.com labeled "Microsoft", or reuters.com labeled "Bloomberg").
 Do NOT flag normal abbreviations, parent groups, or regional editions (e.g. wsj.com = WSJ, indiatimes.com = Economic Times, scmp.com = SCMP, asia.nikkei.com = Nikkei Asia, techinasia.com = Tech in Asia, moneycontrol.com = Moneycontrol, substack.com = newsletter author).
 Output ONLY a JSON array of objects: [{"id":123,"suggested_label":"FT","reason":"ft.com is Financial Times"}]. Return [] if all look valid.`;
-        const raw = await runQwen(env, system, lines, 400);
+        const raw = await runGemini(env, system, lines, 768);
         const parsed = extractJsonArray(raw);
         const byId = new Map(suspicious.map((r) => [Number(r.id), r]));
         const flagged = [];
@@ -290,7 +290,7 @@ Output ONLY a JSON array of objects: [{"id":123,"suggested_label":"FT","reason":
 - trailing dangling preposition/conjunction or raw URL
 Do NOT nitpick good, concise headlines.
 Output ONLY a JSON array: [{"id":123,"reason":"short reason"}]. Return [] if all are fine.`;
-        const raw = await runQwen(env, system, lines, 350);
+        const raw = await runGemini(env, system, lines, 768);
         const parsed = extractJsonArray(raw);
         const byId = new Map(rows.map((r) => [Number(r.id), r]));
         const flagged = [];
@@ -337,13 +337,15 @@ Output ONLY a JSON array: [{"id":123,"reason":"short reason"}]. Return [] if all
         const candidates = (allRes.results || []).filter((row) => !skipSet.has(Number(row.id)));
         const rows = candidates.slice(0, limit);
 
+        const batchTags = rows.length ? await suggestTagsBatch(env, rows) : new Map();
+
         const results = [];
         const newlySkippedIds = [];
         let updated = 0;
 
         for (const row of rows) {
           const id = Number(row.id);
-          const tags = (await suggestTags(env, row.blurb || "", row.headline || "")).slice(0, 4);
+          const tags = (batchTags.get(id) || []).slice(0, 4);
           let changed = false;
           if (!dryRun && tags.length) {
             await db.prepare(
@@ -379,7 +381,7 @@ Output ONLY a JSON array: [{"id":123,"reason":"short reason"}]. Return [] if all
             status: "success",
             severity: "info",
             http_status: 200,
-            message: `Qwen tagged ${updated}/${rows.length} items (${days > 0 ? `last ${days}d` : "all time"}).`,
+            message: `Gemini tagged ${updated}/${rows.length} items (${days > 0 ? `last ${days}d` : "all time"}).`,
             details: { actor, days, processed: rows.length, updated, remaining: stats.pending }
           });
         }
@@ -444,7 +446,7 @@ Do NOT return unrelated stories that merely share a broad country (China, US, In
 Return at most 5 matches.
 Output ONLY a JSON array: [{"id":123,"reason":"short reason"}]. Return [] if no genuine context link exists.`;
         const user = `TARGET: ${target.headline || ""} | ${String(target.blurb || "").slice(0, 400)}\n\nCANDIDATES:\n${lines}`;
-        const raw = await runQwen(env, system, user, 300);
+        const raw = await runGemini(env, system, user, 640);
         const parsed = extractJsonArray(raw);
         const byId = new Map(candidates.map((c) => [Number(c.id), c]));
         const matches = [];

@@ -1,9 +1,9 @@
 import { getActor } from "../../_lib/admin-auth.js";
-import { classifyStoryWithQwen } from "../../_lib/qwen-assist.js";
+import { classifyStoriesBatch, hasGeminiKey } from "../../_lib/qwen-assist.js";
 import { writeOperationalEvent } from "../../_lib/operational-log.js";
 
 // Admin-only batch endpoint to classify recent "Other news" (or uncategorised)
-// published items using Cloudflare Workers AI (Qwen). Never overwrites existing
+// published items using Google Gemini (gemini-helium). Never overwrites existing
 // non-"Other news" categories or manually set countries.
 
 const DEFAULT_DAYS = 45;
@@ -91,8 +91,8 @@ export async function onRequestPost({ env, request }) {
   const actor = await getActor(env, request);
   if (!actor) return json({ error: "Unauthorized" }, 401);
 
-  if (!env?.WORKERS_AI_ACCOUNT_ID || !env?.WORKERS_AI_TOKEN) {
-    return json({ ok: false, error: "Workers AI credentials are not configured." }, 503);
+  if (!hasGeminiKey(env)) {
+    return json({ ok: false, error: "GEMINI_API_KEY is not configured in Cloudflare Pages." }, 503);
   }
 
   let body = {};
@@ -143,6 +143,8 @@ export async function onRequestPost({ env, request }) {
       rows = res.results || [];
     }
 
+    const batchResults = rows.length ? await classifyStoriesBatch(env, rows) : new Map();
+
     const results = [];
     const newlySkippedIds = [];
     let updated = 0;
@@ -153,7 +155,7 @@ export async function onRequestPost({ env, request }) {
       const oldCountry = String(row.country || "").trim();
       const needsCategory = !row.category || !String(row.category).trim() || oldCategory.toLowerCase() === "other news";
       const needsCountry = !oldCountry;
-      const classified = await classifyStoryWithQwen(env, row.headline || "", row.blurb || "");
+      const classified = batchResults.get(id) || { category: "", country: "" };
       const nextCategory = needsCategory && classified.category && classified.category !== "Other news"
         ? classified.category
         : "";
@@ -172,7 +174,7 @@ export async function onRequestPost({ env, request }) {
         updated += 1;
       }
 
-      // Skip in subsequent batches if Qwen couldn't resolve remaining missing field(s)
+      // Skip in subsequent batches if Gemini couldn't resolve remaining missing field(s)
       // (prevents looping forever on items that stay in "Other news").
       if ((needsCategory && !nextCategory) || (needsCountry && !nextCountry) || (!nextCategory && !nextCountry)) {
         newlySkippedIds.push(id);
@@ -201,7 +203,7 @@ export async function onRequestPost({ env, request }) {
         status: "success",
         severity: "info",
         http_status: 200,
-        message: `Qwen sorted ${updated}/${rows.length} 'Other news' items (last ${days}d).`,
+        message: `Gemini sorted ${updated}/${rows.length} 'Other news' items (last ${days}d).`,
         details: { actor, days, processed: rows.length, updated, remaining }
       });
     }

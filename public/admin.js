@@ -608,7 +608,7 @@ function switchTab(name) {
     ops: ["Ingest Log", "Automation and manual runs"],
     analytics: ["Analytics", "Traffic and engagement"],
     shared: ["Top Shared", "Most-shared stories from the public feed"],
-    qwen: ["Qwen Tools", "Test built-in Cloudflare Qwen cleanup & editorial helpers"],
+    qwen: ["Gemini Tools", "Gemini Helium cleanup, batch tagging & editorial helpers"],
     newsletter: ["Newsletter", "Homepage latest-post card"],
     sponsors: ["Sponsors", "Sponsor blurbs and placements"],
     dashboard: ["Dashboard", "Deploys, traffic and operational health"],
@@ -1276,7 +1276,7 @@ async function runQwenBackfill({ dryRun = false } = {}) {
   if (els.backfillStopBtn) els.backfillStopBtn.hidden = dryRun;
   if (els.backfillStatus) {
     els.backfillStatus.hidden = false;
-    els.backfillStatus.textContent = dryRun ? "Previewing 10 items with Qwen…" : "Starting Qwen backfill (last 45 days)…";
+    els.backfillStatus.textContent = dryRun ? "Previewing 10 items with Gemini…" : "Starting Gemini backfill (last 45 days)…";
   }
   if (els.backfillResults) {
     els.backfillResults.replaceChildren();
@@ -4422,7 +4422,7 @@ async function runQtOutletsAudit() {
     if (els.qtOutletsMeta) els.qtOutletsMeta.textContent = `${data.checked} checked`;
     const flagged = Array.isArray(data.flagged) ? data.flagged : [];
     if (!flagged.length) {
-      qtSetStatus(els.qtOutletsStatus, `All clean — checked ${data.checked} items (${data.suspicious || 0} uncertain reviewed by Qwen), 0 mismatches flagged.`);
+      qtSetStatus(els.qtOutletsStatus, `All clean — checked ${data.checked} items (${data.suspicious || 0} uncertain reviewed by Gemini), 0 mismatches flagged.`);
       return;
     }
     qtSetStatus(els.qtOutletsStatus, `Flagged ${flagged.length} possible mismatch(es) out of ${data.checked} items.`);
@@ -4447,7 +4447,7 @@ async function runQtHeadlinesAudit() {
   if (!els.qtHeadlinesBtn) return;
   els.qtHeadlinesBtn.disabled = true;
   qtClearResults(els.qtHeadlinesResults);
-  qtSetStatus(els.qtHeadlinesStatus, "Scanning newest 25 headlines with Qwen…");
+  qtSetStatus(els.qtHeadlinesStatus, "Scanning newest 25 headlines with Gemini…");
   try {
     const data = await qtPost({ action: "audit_headlines", days: 30, limit: 25 });
     if (els.qtHeadlinesMeta) els.qtHeadlinesMeta.textContent = `${data.checked} checked`;
