@@ -423,6 +423,16 @@ const els = {
   trafficReferrersTotal: document.querySelector("#traffic-referrers-total"),
   trafficFeedsBreakdown: document.querySelector("#traffic-feeds-breakdown"),
   trafficFeedsTotal: document.querySelector("#traffic-feeds-total"),
+  trafficDevices: document.querySelector("#traffic-devices"),
+  trafficDevicesTotal: document.querySelector("#traffic-devices-total"),
+  trafficOs: document.querySelector("#traffic-os"),
+  trafficOsTotal: document.querySelector("#traffic-os-total"),
+  trafficBrowsers: document.querySelector("#traffic-browsers"),
+  trafficBrowsersTotal: document.querySelector("#traffic-browsers-total"),
+  trafficApps: document.querySelector("#traffic-apps"),
+  trafficAppsTotal: document.querySelector("#traffic-apps-total"),
+  trafficEntries: document.querySelector("#traffic-entries"),
+  trafficEntriesTotal: document.querySelector("#traffic-entries-total"),
   newsletterStatus: document.querySelector("#newsletter-status"),
   newsletterForm: document.querySelector("#newsletter-form"),
   newsletterTitle: document.querySelector("#newsletter-title"),
@@ -1459,6 +1469,11 @@ function renderServerTraffic(payload) {
   renderAnalyticsBreakdown(countries, els.trafficCountries, els.trafficCountriesTotal);
   renderAnalyticsBreakdown(breakdowns.referrers || {}, els.trafficReferrers, els.trafficReferrersTotal);
   renderAnalyticsBreakdown(breakdowns.feeds || {}, els.trafficFeedsBreakdown, els.trafficFeedsTotal);
+  renderAnalyticsBreakdown(breakdowns.devices || {}, els.trafficDevices, els.trafficDevicesTotal);
+  renderAnalyticsBreakdown(breakdowns.os || {}, els.trafficOs, els.trafficOsTotal);
+  renderAnalyticsBreakdown(breakdowns.browsers || {}, els.trafficBrowsers, els.trafficBrowsersTotal);
+  renderAnalyticsBreakdown(breakdowns.apps || {}, els.trafficApps, els.trafficAppsTotal);
+  renderAnalyticsBreakdown(breakdowns.entries || {}, els.trafficEntries, els.trafficEntriesTotal);
 }
 
 async function loadAnalytics() {

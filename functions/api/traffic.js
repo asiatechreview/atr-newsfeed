@@ -24,7 +24,7 @@ export async function onRequestGet({ env, request }) {
     await ensureTrafficTables(env);
     const db = env.ATR_FEED_DB;
 
-    const [totalsRes, itemsRes, countriesRes, referrersRes] = await Promise.all([
+    const [totalsRes, itemsRes, countriesRes, referrersRes, clientDimsRes] = await Promise.all([
       db.prepare(
         `SELECT day, kind, hits, uniques
          FROM traffic_daily_totals
@@ -54,6 +54,13 @@ export async function onRequestGet({ env, request }) {
          GROUP BY value
          ORDER BY hits DESC
          LIMIT 10`
+      ).bind(from, to).all(),
+      db.prepare(
+        `SELECT dim, value, SUM(hits) AS hits
+         FROM traffic_daily_dims
+         WHERE dim IN ('device', 'os', 'browser', 'app', 'entry') AND day >= ? AND day <= ?
+         GROUP BY dim, value
+         ORDER BY hits DESC`
       ).bind(from, to).all()
     ]);
 
@@ -117,6 +124,21 @@ export async function onRequestGet({ env, request }) {
       referrers[row.value || "Direct"] = Number(row.hits || 0);
     }
 
+    const devices = {};
+    const os = {};
+    const browsers = {};
+    const apps = {};
+    const entries = {};
+    for (const row of clientDimsRes.results || []) {
+      const hits = Number(row.hits || 0);
+      if (!hits) continue;
+      if (row.dim === "device") devices[row.value || "Desktop"] = hits;
+      else if (row.dim === "os") os[row.value || "Other"] = hits;
+      else if (row.dim === "browser") browsers[row.value || "Other"] = hits;
+      else if (row.dim === "app") apps[row.value || "Direct Browser"] = hits;
+      else if (row.dim === "entry") entries[row.value || "Homepage"] = hits;
+    }
+
     return json({
       type: "atr_bulletin_server_traffic",
       generated_at: new Date().toISOString(),
@@ -127,13 +149,18 @@ export async function onRequestGet({ env, request }) {
       breakdowns: {
         countries,
         referrers,
+        devices,
+        os,
+        browsers,
+        apps,
+        entries,
         feeds: {
           "RSS (/rss.xml)": totals.rssHits,
           "JSON (/feed.json)": totals.feedJsonHits,
           "API (/api/v1/*)": totals.apiHits
         }
       },
-      note: "First-party server-side counts on bulletin.asiatechreview.com. Excludes known bots, link-preview fetchers, and health checks. No cookies or raw IPs stored; daily unique hashes expire after 2 days."
+      note: "First-party server-side counts on bulletin.asiatechreview.com. Excludes known bots, link-preview fetchers, and health checks. No cookies, raw IPs, or raw User-Agent strings stored; daily unique hashes expire after 2 days."
     });
   } catch (error) {
     console.error("traffic stats query failed:", error?.message || error);
