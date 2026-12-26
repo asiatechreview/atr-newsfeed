@@ -2260,13 +2260,7 @@ function ensureContextPopover() {
   jumpBtn.className = "context-popover-jump";
   jumpBtn.textContent = "Jump to story";
 
-  const doneBtn = document.createElement("button");
-  doneBtn.type = "button";
-  doneBtn.className = "context-popover-done";
-  doneBtn.textContent = "Close";
-  doneBtn.addEventListener("click", closeContextPopover);
-
-  foot.append(jumpBtn, doneBtn);
+  foot.append(jumpBtn);
   card.append(head, title, blurb, foot);
   overlay.append(card);
 
