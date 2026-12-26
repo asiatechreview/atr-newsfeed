@@ -388,6 +388,9 @@ const els = {
   qtHeadlinesStatus: document.querySelector("#qt-headlines-status"),
   qtHeadlinesResults: document.querySelector("#qt-headlines-results"),
   qtTagsPending: document.querySelector("#qt-tags-pending"),
+  qtTagsScope: document.querySelector("#qt-tags-scope"),
+  qtTagsBatch: document.querySelector("#qt-tags-batch"),
+  qtTagsStats: document.querySelector("#qt-tags-stats"),
   qtTagsPreviewBtn: document.querySelector("#qt-tags-preview-btn"),
   qtTagsRunBtn: document.querySelector("#qt-tags-run-btn"),
   qtTagsStopBtn: document.querySelector("#qt-tags-stop-btn"),
@@ -863,6 +866,7 @@ els.tabQwen?.addEventListener("click", () => {
 });
 els.qtOutletsBtn?.addEventListener("click", () => runQtOutletsAudit());
 els.qtHeadlinesBtn?.addEventListener("click", () => runQtHeadlinesAudit());
+els.qtTagsScope?.addEventListener("change", () => loadQwenToolsTab());
 els.qtTagsPreviewBtn?.addEventListener("click", () => runQtTagsBackfill({ dryRun: true }));
 els.qtTagsRunBtn?.addEventListener("click", () => runQtTagsBackfill({ dryRun: false }));
 els.qtTagsStopBtn?.addEventListener("click", () => {
@@ -4368,18 +4372,40 @@ function populateQtRelatedSelect() {
   if (prev) els.qtRelatedSelect.value = prev;
 }
 
+function renderQtTagsStats({ remaining, tagged_count, total_published, skipped_count }) {
+  if (els.qtTagsPending && remaining != null) {
+    els.qtTagsPending.textContent = `${formatNumber(remaining)} untagged`;
+  }
+  if (els.qtTagsStats && total_published != null) {
+    els.qtTagsStats.hidden = false;
+    const parts = [
+      `${formatNumber(tagged_count || 0)} tagged`,
+      `${formatNumber(remaining || 0)} remaining`
+    ];
+    if (skipped_count) parts.push(`${formatNumber(skipped_count)} skipped`);
+    parts.push(`${formatNumber(total_published)} total`);
+    els.qtTagsStats.textContent = parts.join(" · ");
+  }
+}
+
 async function loadQwenToolsTab() {
   populateQtRelatedSelect();
   if (!els.qtTagsPending) return;
+  const scope = els.qtTagsScope?.value || "all";
   try {
-    const res = await fetch(`/api/admin/qwen-tools?days=45&_=${Date.now()}`, {
+    const res = await fetch(`/api/admin/qwen-tools?days=${encodeURIComponent(scope)}&_=${Date.now()}`, {
       credentials: "same-origin",
       headers: { accept: "application/json", "cache-control": "no-cache" }
     });
     if (!res.ok) return;
     const data = await res.json();
     if (data?.ok) {
-      els.qtTagsPending.textContent = `${data.empty_tags_pending} untagged`;
+      renderQtTagsStats({
+        remaining: data.empty_tags_pending,
+        tagged_count: data.tagged_count,
+        total_published: data.total_published,
+        skipped_count: data.skipped_count
+      });
     }
   } catch {
     // Non-blocking badge.
@@ -4452,19 +4478,27 @@ async function runQtTagsBackfill({ dryRun = true } = {}) {
   state.qtTagsRunning = true;
   state.qtTagsAbort = false;
 
+  const scope = els.qtTagsScope?.value || "all";
+  const batchSetting = els.qtTagsBatch?.value || "25";
+  const maxForRun = dryRun ? 10 : (batchSetting === "all" ? Infinity : Math.max(1, Number(batchSetting) || 25));
+
   if (els.qtTagsPreviewBtn) els.qtTagsPreviewBtn.disabled = true;
   if (els.qtTagsRunBtn) els.qtTagsRunBtn.disabled = true;
+  if (els.qtTagsScope) els.qtTagsScope.disabled = true;
+  if (els.qtTagsBatch) els.qtTagsBatch.disabled = true;
   if (els.qtTagsStopBtn) els.qtTagsStopBtn.hidden = dryRun;
   qtClearResults(els.qtTagsResults);
-  qtSetStatus(els.qtTagsStatus, dryRun ? "Previewing 10 untagged items…" : "Tagging untagged items (last 45 days)…");
+  const scopeLabel = scope === "all" ? "entire database" : `last ${scope} days`;
+  qtSetStatus(els.qtTagsStatus, dryRun ? `Previewing 10 untagged items (${scopeLabel})…` : `Tagging up to ${Number.isFinite(maxForRun) ? maxForRun : "all"} items (${scopeLabel})…`);
 
   let processed = 0;
   let updated = 0;
   let skipIds = [];
 
   try {
-    while (!state.qtTagsAbort) {
-      const data = await qtPost({ action: "backfill_tags", days: 45, limit: 10, dry_run: dryRun, skip_ids: skipIds });
+    while (!state.qtTagsAbort && processed < maxForRun) {
+      const chunkLimit = Number.isFinite(maxForRun) ? Math.min(10, maxForRun - processed) : 10;
+      const data = await qtPost({ action: "backfill_tags", days: scope, limit: chunkLimit, dry_run: dryRun, skip_ids: skipIds });
       processed += Number(data.processed || 0);
       updated += Number(data.updated || 0);
       if (Array.isArray(data.skip_ids) && data.skip_ids.length) {
@@ -4475,7 +4509,7 @@ async function runQtTagsBackfill({ dryRun = true } = {}) {
       if (rows.length) {
         els.qtTagsResults.hidden = false;
         for (const r of rows) {
-          const tagText = r.tags?.length ? r.tags.join(", ") : "(no tags suggested)";
+          const tagText = r.tags?.length ? r.tags.join(", ") : "(no tags suggested — skipped)";
           els.qtTagsResults.append(qtMakeRow({
             title: `#${r.id} · ${r.headline || "Untitled"}`,
             meta: `${dryRun ? "[preview] " : ""}${tagText}`,
@@ -4484,14 +4518,17 @@ async function runQtTagsBackfill({ dryRun = true } = {}) {
         }
       }
 
-      if (els.qtTagsPending && data.remaining != null) {
-        els.qtTagsPending.textContent = `${data.remaining} untagged`;
-      }
+      renderQtTagsStats({
+        remaining: data.remaining,
+        tagged_count: data.tagged_count,
+        total_published: data.total_published,
+        skipped_count: data.skipped_count
+      });
       qtSetStatus(
         els.qtTagsStatus,
         dryRun
-          ? `Previewed ${processed} items (${data.remaining} remaining).`
-          : `Tagged ${updated} of ${processed} checked · ${data.remaining} remaining…`
+          ? `Previewed ${processed} items (${formatNumber(data.remaining)} remaining).`
+          : `Tagged ${updated} of ${processed} checked · ${formatNumber(data.remaining)} remaining…`
       );
       if (dryRun || !data.processed || !data.remaining) break;
     }
@@ -4499,8 +4536,8 @@ async function runQtTagsBackfill({ dryRun = true } = {}) {
       qtSetStatus(
         els.qtTagsStatus,
         state.qtTagsAbort
-          ? `Stopped. Tagged ${updated} of ${processed} checked.`
-          : `Done. Tagged ${updated} of ${processed} checked.`
+          ? `Stopped. Tagged ${updated} of ${processed} checked (progress saved).`
+          : `Done. Tagged ${updated} of ${processed} checked (progress saved).`
       );
       if (typeof loadItems === "function") loadItems();
     }
@@ -4511,6 +4548,8 @@ async function runQtTagsBackfill({ dryRun = true } = {}) {
     state.qtTagsAbort = false;
     if (els.qtTagsPreviewBtn) els.qtTagsPreviewBtn.disabled = false;
     if (els.qtTagsRunBtn) els.qtTagsRunBtn.disabled = false;
+    if (els.qtTagsScope) els.qtTagsScope.disabled = false;
+    if (els.qtTagsBatch) els.qtTagsBatch.disabled = false;
     if (els.qtTagsStopBtn) els.qtTagsStopBtn.hidden = true;
   }
 }

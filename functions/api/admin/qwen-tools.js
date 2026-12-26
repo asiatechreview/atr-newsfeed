@@ -94,20 +94,85 @@ function domainLooksSuspicious(domain, sourceName) {
   return true;
 }
 
-const EMPTY_TAGS_WHERE = `status = 'published'
-  AND published_at >= ?
-  AND (tags IS NULL OR trim(tags) = '' OR trim(tags) = '[]')`;
+const TAG_BACKFILL_STATE_KEY = "qwen_tag_backfill_state";
 
-async function countEmptyTags(db, cutoff, skipIds = []) {
-  if (!skipIds.length) {
-    const row = await db.prepare(`SELECT COUNT(*) AS c FROM feed_items WHERE ${EMPTY_TAGS_WHERE}`).bind(cutoff).first();
-    return Number(row?.c || 0);
+const EMPTY_TAGS_CONDITION = `(tags IS NULL OR trim(tags) = '' OR trim(tags) = '[]')`;
+
+function parseScopeDays(raw) {
+  if (raw === null || raw === undefined || raw === "") return 45;
+  const str = String(raw).trim().toLowerCase();
+  if (str === "all" || str === "0") return 0; // 0 = entire database
+  const n = Number(str);
+  if (!Number.isFinite(n) || n <= 0) return 45;
+  return Math.max(1, Math.min(3650, Math.round(n)));
+}
+
+async function readTagBackfillState(db) {
+  try {
+    const row = await db.prepare(
+      `SELECT value_json FROM site_content WHERE content_key = ?`
+    ).bind(TAG_BACKFILL_STATE_KEY).first();
+    if (!row?.value_json) return { skipped_ids: [], total_tagged: 0 };
+    const parsed = JSON.parse(row.value_json);
+    const skipped = Array.isArray(parsed?.skipped_ids)
+      ? [...new Set(parsed.skipped_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))]
+      : [];
+    return {
+      skipped_ids: skipped,
+      total_tagged: Number(parsed?.total_tagged || 0)
+    };
+  } catch {
+    return { skipped_ids: [], total_tagged: 0 };
   }
-  const placeholders = skipIds.map(() => "?").join(", ");
-  const row = await db.prepare(
-    `SELECT COUNT(*) AS c FROM feed_items WHERE ${EMPTY_TAGS_WHERE} AND id NOT IN (${placeholders})`
-  ).bind(cutoff, ...skipIds).first();
-  return Number(row?.c || 0);
+}
+
+async function writeTagBackfillState(db, nextState, actor = "admin") {
+  try {
+    await db.prepare(
+      `INSERT INTO site_content (content_key, value_json, updated_at, updated_by)
+       VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?)
+       ON CONFLICT(content_key) DO UPDATE SET
+         value_json = excluded.value_json,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+         updated_by = excluded.updated_by`
+    ).bind(TAG_BACKFILL_STATE_KEY, JSON.stringify(nextState), String(actor || "admin")).run();
+  } catch {
+    // Non-fatal: never block tag updates if state table write fails.
+  }
+}
+
+async function getTagStats(db, days, skippedIds) {
+  const skippedSet = new Set(skippedIds);
+  const cutoff = days > 0 ? cutoffIso(days) : null;
+
+  const emptyRes = cutoff
+    ? await db.prepare(
+        `SELECT id FROM feed_items
+         WHERE status = 'published' AND published_at >= ? AND ${EMPTY_TAGS_CONDITION}`
+      ).bind(cutoff).all()
+    : await db.prepare(
+        `SELECT id FROM feed_items
+         WHERE status = 'published' AND ${EMPTY_TAGS_CONDITION}`
+      ).all();
+
+  const totalRes = cutoff
+    ? await db.prepare(
+        `SELECT COUNT(*) AS c FROM feed_items WHERE status = 'published' AND published_at >= ?`
+      ).bind(cutoff).first()
+    : await db.prepare(
+        `SELECT COUNT(*) AS c FROM feed_items WHERE status = 'published'`
+      ).first();
+
+  const emptyIds = (emptyRes.results || []).map((r) => Number(r.id));
+  let pending = 0;
+  let skippedInScope = 0;
+  for (const id of emptyIds) {
+    if (skippedSet.has(id)) skippedInScope += 1;
+    else pending += 1;
+  }
+  const totalPublished = Number(totalRes?.c || 0);
+  const taggedCount = Math.max(0, totalPublished - emptyIds.length);
+  return { pending, tagged_count: taggedCount, total_published: totalPublished, skipped_count: skippedInScope };
 }
 
 export async function onRequestGet({ env, request }) {
@@ -115,12 +180,19 @@ export async function onRequestGet({ env, request }) {
   if (!actor) return json({ error: "Unauthorized" }, 401);
 
   const url = new URL(request.url);
-  const days = clamp(url.searchParams.get("days"), 45, 1, 90);
-  const cutoff = cutoffIso(days);
+  const days = parseScopeDays(url.searchParams.get("days"));
 
   try {
-    const emptyTagsPending = await countEmptyTags(env.ATR_FEED_DB, cutoff);
-    return json({ ok: true, days, empty_tags_pending: emptyTagsPending });
+    const state = await readTagBackfillState(env.ATR_FEED_DB);
+    const stats = await getTagStats(env.ATR_FEED_DB, days, state.skipped_ids);
+    return json({
+      ok: true,
+      days,
+      empty_tags_pending: stats.pending,
+      tagged_count: stats.tagged_count,
+      total_published: stats.total_published,
+      skipped_count: stats.skipped_count
+    });
   } catch (error) {
     return json({ ok: false, error: String(error?.message || error).slice(0, 200) }, 500);
   }
@@ -236,35 +308,34 @@ Output ONLY a JSON array: [{"id":123,"reason":"short reason"}]. Return [] if all
       }
 
       case "backfill_tags": {
-        const days = clamp(body.days, 45, 1, 90);
+        const days = parseScopeDays(body.days);
         const limit = clamp(body.limit, 10, 1, 15);
         const dryRun = body.dry_run === true;
-        const skipIds = Array.isArray(body.skip_ids)
-          ? body.skip_ids.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 500)
-          : [];
-        const cutoff = cutoffIso(days);
+        const cutoff = days > 0 ? cutoffIso(days) : null;
 
-        let rows;
-        if (skipIds.length) {
-          const placeholders = skipIds.map(() => "?").join(", ");
-          const res = await db.prepare(
-            `SELECT id, headline, blurb, tags
-             FROM feed_items
-             WHERE ${EMPTY_TAGS_WHERE} AND id NOT IN (${placeholders})
-             ORDER BY published_at DESC, id DESC
-             LIMIT ?`
-          ).bind(cutoff, ...skipIds, limit).all();
-          rows = res.results || [];
-        } else {
-          const res = await db.prepare(
-            `SELECT id, headline, blurb, tags
-             FROM feed_items
-             WHERE ${EMPTY_TAGS_WHERE}
-             ORDER BY published_at DESC, id DESC
-             LIMIT ?`
-          ).bind(cutoff, limit).all();
-          rows = res.results || [];
-        }
+        const storedState = await readTagBackfillState(db);
+        const persistedSkipSet = new Set(storedState.skipped_ids);
+        const sessionSkipIds = Array.isArray(body.skip_ids)
+          ? body.skip_ids.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0)
+          : [];
+        const skipSet = new Set([...persistedSkipSet, ...sessionSkipIds]);
+
+        const allRes = cutoff
+          ? await db.prepare(
+              `SELECT id, headline, blurb, tags
+               FROM feed_items
+               WHERE status = 'published' AND published_at >= ? AND ${EMPTY_TAGS_CONDITION}
+               ORDER BY published_at DESC, id DESC`
+            ).bind(cutoff).all()
+          : await db.prepare(
+              `SELECT id, headline, blurb, tags
+               FROM feed_items
+               WHERE status = 'published' AND ${EMPTY_TAGS_CONDITION}
+               ORDER BY published_at DESC, id DESC`
+            ).all();
+
+        const candidates = (allRes.results || []).filter((row) => !skipSet.has(Number(row.id)));
+        const rows = candidates.slice(0, limit);
 
         const results = [];
         const newlySkippedIds = [];
@@ -290,8 +361,16 @@ Output ONLY a JSON array: [{"id":123,"reason":"short reason"}]. Return [] if all
           });
         }
 
-        const nextSkipIds = dryRun ? skipIds : [...skipIds, ...newlySkippedIds];
-        const remaining = await countEmptyTags(db, cutoff, nextSkipIds);
+        let nextSkippedIds = storedState.skipped_ids;
+        if (!dryRun && (newlySkippedIds.length || updated > 0)) {
+          nextSkippedIds = [...new Set([...storedState.skipped_ids, ...newlySkippedIds])];
+          await writeTagBackfillState(db, {
+            skipped_ids: nextSkippedIds,
+            total_tagged: storedState.total_tagged + updated
+          }, actor);
+        }
+
+        const stats = await getTagStats(db, days, dryRun ? [...skipSet, ...newlySkippedIds] : nextSkippedIds);
 
         if (!dryRun && updated > 0) {
           await writeOperationalEvent(env, request, {
@@ -300,12 +379,38 @@ Output ONLY a JSON array: [{"id":123,"reason":"short reason"}]. Return [] if all
             status: "success",
             severity: "info",
             http_status: 200,
-            message: `Qwen tagged ${updated}/${rows.length} items (last ${days}d).`,
-            details: { actor, days, processed: rows.length, updated, remaining }
+            message: `Qwen tagged ${updated}/${rows.length} items (${days > 0 ? `last ${days}d` : "all time"}).`,
+            details: { actor, days, processed: rows.length, updated, remaining: stats.pending }
           });
         }
 
-        return json({ ok: true, dry_run: dryRun, processed: rows.length, updated, remaining, skip_ids: newlySkippedIds, results });
+        return json({
+          ok: true,
+          dry_run: dryRun,
+          days,
+          processed: rows.length,
+          updated,
+          remaining: stats.pending,
+          tagged_count: stats.tagged_count,
+          total_published: stats.total_published,
+          skipped_count: stats.skipped_count,
+          skip_ids: newlySkippedIds,
+          results
+        });
+      }
+
+      case "reset_tag_skips": {
+        await writeTagBackfillState(db, { skipped_ids: [], total_tagged: 0 }, actor);
+        const days = parseScopeDays(body.days);
+        const stats = await getTagStats(db, days, []);
+        return json({
+          ok: true,
+          days,
+          empty_tags_pending: stats.pending,
+          tagged_count: stats.tagged_count,
+          total_published: stats.total_published,
+          skipped_count: stats.skipped_count
+        });
       }
 
       case "find_related": {
