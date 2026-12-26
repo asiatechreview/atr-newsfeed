@@ -80,6 +80,48 @@
     .gather-days[hidden] { display: none; }
     .day-btn { background: #fffdf9; color: #1c1917; border: 1px solid #d6cbbd; padding: 9px 14px; border-radius: 8px; font: 600 14px/1 inherit; cursor: pointer; }
     .day-btn:hover { background: #f3e7da; }
+    .recent-gathers { margin-top: 22px; }
+    .recent-gathers-title {
+      margin: 0 0 8px;
+      font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #78716c;
+    }
+    .gather-history { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    .gather-history li {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid #e3d8ca;
+      border-radius: 8px;
+      background: #fffdf9;
+      font-size: 13.5px;
+      line-height: 1.4;
+    }
+    .gather-history-main { min-width: 0; flex: 1; }
+    .gather-history-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+    .gather-history-date { font-weight: 600; color: #1c1917; }
+    .gather-source {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font: 600 11px/1.2 inherit;
+      background: #f3e7da;
+      color: #7B2D26;
+    }
+    .gather-source.is-telegram { background: rgba(29, 78, 216, 0.08); color: #1e40af; }
+    .gather-source.is-scheduled { background: rgba(87, 83, 78, 0.12); color: #44403c; }
+    .gather-history-meta { display: block; margin-top: 2px; font-size: 12px; color: #57534e; overflow-wrap: anywhere; }
+    .gather-history-meta.is-err { color: #991b1b; }
+    .gather-history-time { flex: 0 0 auto; font-size: 12px; color: #78716c; white-space: nowrap; text-align: right; }
+    .gather-history-empty { margin: 0; font-size: 13px; color: #78716c; }
+    @media (max-width: 520px) {
+      .gather-history li { flex-direction: column; gap: 4px; }
+      .gather-history-time { text-align: left; }
+    }
   </style>
 </head>
 <body>
@@ -106,6 +148,11 @@
       </div>
       <div id="gather-days" class="gather-days" hidden></div>
       <div id="gather-status" class="status" role="status" aria-live="polite"></div>
+
+      <div class="recent-gathers" id="recent-gathers">
+        <p class="recent-gathers-title">Recent gathers</p>
+        <div id="gather-history-wrap"><p class="gather-history-empty">Loading…</p></div>
+      </div>
     </section>
   </main>
 
@@ -118,10 +165,81 @@
     var gatherMore = document.getElementById("gather-more");
     var gatherDays = document.getElementById("gather-days");
     var gatherStatus = document.getElementById("gather-status");
+    var gatherHistoryWrap = document.getElementById("gather-history-wrap");
 
     function setGatherStatus(html, cls) {
       gatherStatus.className = "status" + (cls ? " " + cls : "");
       gatherStatus.innerHTML = html;
+    }
+
+    function gatherSourceBadge(source) {
+      if (source === "telegram") return '<span class="gather-source is-telegram">Telegram</span>';
+      if (source === "admin_ingest") return '<span class="gather-source">Ingest page</span>';
+      if (source === "scheduled") return '<span class="gather-source is-scheduled">Scheduled</span>';
+      return "";
+    }
+
+    function formatRunTimeIst(iso) {
+      if (!iso) return "";
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      return d.toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "Asia/Kolkata"
+      }) + " IST";
+    }
+
+    function loadRecentGathers() {
+      if (!gatherHistoryWrap) return;
+      fetch("/api/gather?limit=5&_=" + Date.now(), { credentials: "same-origin" })
+        .then(function (res) {
+          if (!res.ok) throw new Error("Failed to load");
+          return res.json();
+        })
+        .then(function (data) {
+          var list = data && Array.isArray(data.gathers) ? data.gathers : [];
+          if (!list.length) {
+            gatherHistoryWrap.innerHTML = '<p class="gather-history-empty">No recent gathers yet.</p>';
+            return;
+          }
+          var itemsHtml = list.map(function (entry) {
+            var isErr = entry.status === "error";
+            var dateKeys = entry.dates && typeof entry.dates === "object" ? Object.keys(entry.dates).sort() : [];
+            var dateText = entry.date
+              ? dayLabel(entry.date)
+              : (dateKeys.length ? dateKeys.map(dayLabel).join(", ") : "Latest run");
+            var badge = gatherSourceBadge(entry.source);
+            var statusMark = isErr ? "✗ " : "✓ ";
+            var details = [];
+            if (isErr) {
+              details.push(entry.error || "Gather failed");
+            } else {
+              details.push(String(entry.items != null ? entry.items : 0) + " items");
+              if (entry.links_read_back != null) details.push(String(entry.links_read_back) + " links");
+            }
+            var runTime = formatRunTimeIst(entry.completed_at);
+            return (
+              '<li>' +
+                '<div class="gather-history-main">' +
+                  '<div class="gather-history-top">' +
+                    '<span class="gather-history-date">' + escapeHtml(statusMark + dateText) + '</span>' +
+                    badge +
+                  '</div>' +
+                  '<span class="gather-history-meta' + (isErr ? " is-err" : "") + '">' + escapeHtml(details.join(" · ")) + '</span>' +
+                '</div>' +
+                (runTime ? '<span class="gather-history-time">' + escapeHtml(runTime) + '</span>' : "") +
+              '</li>'
+            );
+          }).join("");
+          gatherHistoryWrap.innerHTML = '<ul class="gather-history">' + itemsHtml + '</ul>';
+        })
+        .catch(function () {
+          gatherHistoryWrap.innerHTML = '<p class="gather-history-empty">Could not load recent gathers.</p>';
+        });
     }
 
     function istKeyFor(daysAgo) {
@@ -157,9 +275,11 @@
           } else {
             setGatherStatus("✗ " + escapeHtml(data.error || "Gather failed."), "err");
           }
+          loadRecentGathers();
         })
         .catch(function (err) {
           setGatherStatus("✗ " + escapeHtml(err && err.message ? err.message : "Network error."), "err");
+          loadRecentGathers();
         })
         .then(function () {
           gatherToday.disabled = false;
@@ -213,6 +333,9 @@
           submitBtn.disabled = true;
           gatherToday.disabled = true;
           gatherMore.disabled = true;
+          if (gatherHistoryWrap) gatherHistoryWrap.innerHTML = '<p class="gather-history-empty">Sign in to view recent gathers.</p>';
+        } else {
+          loadRecentGathers();
         }
       })
       .catch(function () {});
