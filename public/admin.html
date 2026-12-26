@@ -15,7 +15,7 @@
   <script>
     document.documentElement.dataset.theme = "light";
   </script>
-  <link rel="stylesheet" href="/admin.css?v=20261226-ext-links">
+  <link rel="stylesheet" href="/admin.css?v=20261226-context-suggestions">
 </head>
 <body class="logged-out">
   <div class="app">
@@ -418,11 +418,17 @@
                     <div class="follows-picker-body">
                       <div class="follows-section-label">Earlier Bulletin story</div>
                       <div class="follows-picker-controls">
-                        <input id="live-edit-follows-search" class="input" type="search" placeholder="Search past 48h stories...">
-                        <label class="follows-older-toggle">
-                          <input id="live-edit-follows-older" type="checkbox">
-                          <span>Include older than 48h</span>
-                        </label>
+                        <input id="live-edit-follows-search" class="input" type="search" placeholder="Search stories to override suggestions...">
+                        <div class="follows-toggle-row">
+                          <label class="follows-older-toggle">
+                            <input id="live-edit-follows-older" type="checkbox">
+                            <span>Include older than 48h</span>
+                          </label>
+                          <label class="follows-older-toggle">
+                            <input id="live-edit-follows-all" type="checkbox">
+                            <span>Show all recent</span>
+                          </label>
+                        </div>
                       </div>
                       <div id="live-edit-follows-list" class="follows-list"></div>
 
@@ -1043,6 +1049,6 @@
     <button id="mobile-refresh-button" type="button">Refresh</button>
   </nav>
 
-  <script src="/admin.js?v=20261226-ext-links" defer></script>
+  <script src="/admin.js?v=20261226-context-suggestions" defer></script>
 </body>
 </html>
