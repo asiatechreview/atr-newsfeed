@@ -64,6 +64,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/></svg>
           Analytics
         </button>
+        <button id="tab-shared" class="nav-item" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          Top Shared
+        </button>
         <button id="tab-ops" class="nav-item" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="m7 13 3 3 3-3"/></svg>
           Ingest Log
@@ -297,12 +301,6 @@
 
         <!-- ============ LIVE ITEMS ============ -->
         <section id="live-view">
-          <div class="card" id="top-shared-card">
-            <div class="card-head">
-              <div class="card-title">Top shared <small id="top-shared-count">-</small></div>
-            </div>
-            <div id="top-shared-list" class="top-shared-list"></div>
-          </div>
           <div class="card">
             <div class="card-head">
               <div class="card-title">Live Items <small id="list-count">-</small></div>
@@ -664,6 +662,16 @@
           </div>
         </section>
 
+        <!-- ============ TOP SHARED ============ -->
+        <section id="shared-view" hidden>
+          <div class="card" id="top-shared-card">
+            <div class="card-head">
+              <div class="card-title">Top Shared <small id="top-shared-count">-</small></div>
+            </div>
+            <div id="top-shared-list" class="top-shared-list"></div>
+          </div>
+        </section>
+
         <!-- ============ NEWSLETTER ============ -->
         <section id="newsletter-view" hidden>
           <div class="grid-2 newsletter-grid">
@@ -1021,6 +1029,6 @@
     <button id="mobile-refresh-button" type="button">Refresh</button>
   </nav>
 
-  <script src="/admin.js?v=20261226-link-copy" defer></script>
+  <script src="/admin.js?v=20261226-top-shared-tab" defer></script>
 </body>
 </html>
