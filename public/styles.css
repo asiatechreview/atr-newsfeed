@@ -2148,3 +2148,14 @@ footer {
     font-size: 11.5px;
   }
 }
+
+/* ============ SEARCH SUMMARY ============ */
+.search-summary {
+  margin: 4px 0 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--font-meta);
+  font-size: 12px;
+  line-height: 1.4;
+}
