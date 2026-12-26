@@ -345,6 +345,7 @@ const els = {
   tabCategories: document.querySelector("#tab-categories"),
   tabOps: document.querySelector("#tab-ops"),
   tabAnalytics: document.querySelector("#tab-analytics"),
+  tabShared: document.querySelector("#tab-shared"),
   tabNewsletter: document.querySelector("#tab-newsletter"),
   tabSponsors: document.querySelector("#tab-sponsors"),
   tabDashboard: document.querySelector("#tab-dashboard"),
@@ -369,6 +370,7 @@ const els = {
   sourcesNextPage: document.querySelector("#sources-next-page"),
   opsView: document.querySelector("#ops-view"),
   analyticsView: document.querySelector("#analytics-view"),
+  sharedView: document.querySelector("#shared-view"),
   newsletterView: document.querySelector("#newsletter-view"),
   sponsorsView: document.querySelector("#sponsors-view"),
   dashboardView: document.querySelector("#dashboard-view"),
@@ -518,6 +520,7 @@ function switchTab(name) {
   const categories = name === "categories";
   const ops = name === "ops";
   const analytics = name === "analytics";
+  const shared = name === "shared";
   const newsletter = name === "newsletter";
   const sponsors = name === "sponsors";
   const dashboard = name === "dashboard";
@@ -528,6 +531,7 @@ function switchTab(name) {
   els.categoriesView.hidden = !categories;
   els.opsView.hidden = !ops;
   els.analyticsView.hidden = !analytics;
+  if (els.sharedView) els.sharedView.hidden = !shared;
   els.newsletterView.hidden = !newsletter;
   els.sponsorsView.hidden = !sponsors;
   els.dashboardView.hidden = !dashboard;
@@ -538,6 +542,7 @@ function switchTab(name) {
   els.tabCategories.classList.toggle("active", categories);
   els.tabOps.classList.toggle("active", ops);
   els.tabAnalytics.classList.toggle("active", analytics);
+  if (els.tabShared) els.tabShared.classList.toggle("active", shared);
   els.tabNewsletter.classList.toggle("active", newsletter);
   els.tabSponsors.classList.toggle("active", sponsors);
   els.tabDashboard.classList.toggle("active", dashboard);
@@ -549,6 +554,7 @@ function switchTab(name) {
     categories: ["Categories", "Create, rename, delete and manage categories"],
     ops: ["Ingest Log", "Automation and manual runs"],
     analytics: ["Analytics", "Traffic and engagement"],
+    shared: ["Top Shared", "Most-shared stories from the public feed"],
     newsletter: ["Newsletter", "Homepage latest-post card"],
     sponsors: ["Sponsors", "Sponsor blurbs and placements"],
     dashboard: ["Dashboard", "Deploys, traffic and operational health"],
@@ -796,6 +802,10 @@ els.tabDashboard.addEventListener("click", () => switchTab("dashboard"));
 els.tabProfile.addEventListener("click", () => switchTab("profile"));
 els.tabOps.addEventListener("click", () => switchTab("ops"));
 els.tabAnalytics.addEventListener("click", () => switchTab("analytics"));
+els.tabShared?.addEventListener("click", () => {
+  switchTab("shared");
+  loadTopShared();
+});
 els.tabNewsletter.addEventListener("click", () => switchTab("newsletter"));
 els.tabSponsors.addEventListener("click", () => switchTab("sponsors"));
 
@@ -3331,7 +3341,7 @@ async function saveNewsletter() {
 async function loadTopShared() {
   if (!els.topSharedList) return;
   try {
-    const response = await fetch("/api/share-stats?limit=5", { credentials: "same-origin" });
+    const response = await fetch("/api/share-stats?limit=20", { credentials: "same-origin" });
     if (!response.ok) throw new Error(`share stats ${response.status}`);
     const data = await response.json();
     const top = Array.isArray(data.top) ? data.top : [];
