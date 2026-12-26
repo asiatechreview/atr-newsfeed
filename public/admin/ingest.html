@@ -130,14 +130,44 @@
     <h1>Post to the Bulletin</h1>
     <p class="sub">Paste the headline, blurb and URL. Publishes straight to the site — nothing goes to Telegram.</p>
 
-    <form id="ingest-form">
-      <textarea id="text" name="text" required spellcheck="true"
-        placeholder="Headline goes here&#10;&#10;Blurb goes here.&#10;&#10;https://example.com/story"></textarea>
-      <p class="hint">Headline on the first line, then a blank line, the blurb, and the URL. No headline? Leave it out and one will be written for you.</p>
-      <button id="submit" type="submit">Post to Bulletin</button>
-    </form>
+    <div class="mode-toggle" role="tablist" aria-label="Ingest mode">
+      <button id="mode-manual" class="mode-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-manual">Manual</button>
+      <button id="mode-gemini" class="mode-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-gemini">Gemini assist</button>
+    </div>
 
-    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div id="panel-manual" class="mode-panel" role="tabpanel" aria-labelledby="mode-manual">
+      <form id="ingest-form">
+        <textarea id="text" name="text" required spellcheck="true"
+          placeholder="Headline goes here&#10;&#10;Blurb goes here.&#10;&#10;https://example.com/story"></textarea>
+        <p class="hint">Headline on the first line, then a blank line, the blurb, and the URL. No headline? Leave it out and one will be written for you.</p>
+        <button id="submit" type="submit">Post to Bulletin</button>
+      </form>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </div>
+
+    <div id="panel-gemini" class="mode-panel" role="tabpanel" aria-labelledby="mode-gemini" hidden>
+      <form id="draft-form">
+        <textarea id="draft-source" name="draft-source" required spellcheck="true"
+          placeholder="Paste source text, notes, or a rough blurb + URL…&#10;&#10;https://example.com/story"></textarea>
+        <input id="draft-nudge" class="draft-input" type="text" maxlength="200"
+          placeholder="Optional tone nudge (e.g. tighter, lead with the $ figure)">
+        <p class="hint">Drafts 1 headline and 1 blurb in your Bulletin house style using your dedicated Gemini rephrase key. Nothing posts automatically.</p>
+        <div class="draft-actions">
+          <button id="draft-submit" type="submit">Draft with Gemini</button>
+        </div>
+      </form>
+      <div id="draft-status" class="status" role="status" aria-live="polite"></div>
+      <div id="draft-card" class="draft-card" hidden>
+        <p class="draft-card-label">Draft preview</p>
+        <p id="draft-headline" class="draft-headline"></p>
+        <p id="draft-blurb" class="draft-blurb"></p>
+        <p id="draft-url" class="draft-url" hidden></p>
+        <div class="draft-actions" style="margin-top:4px">
+          <button id="copy-to-main" type="button">Copy to main</button>
+          <button id="draft-retry" type="button" class="ghost">Regenerate</button>
+        </div>
+      </div>
+    </div>
 
     <section class="gather" id="gather">
       <h2>Daily Gather</h2>
@@ -331,6 +361,9 @@
           setStatus('You are logged out. <a href="/admin">Sign in at /admin</a> and come back.', "err");
           textBox.disabled = true;
           submitBtn.disabled = true;
+          if (draftSource) draftSource.disabled = true;
+          if (draftNudge) draftNudge.disabled = true;
+          if (draftSubmit) draftSubmit.disabled = true;
           gatherToday.disabled = true;
           gatherMore.disabled = true;
           if (gatherHistoryWrap) gatherHistoryWrap.innerHTML = '<p class="gather-history-empty">Sign in to view recent gathers.</p>';
@@ -394,6 +427,98 @@
     form.addEventListener("submit", function (event) {
       event.preventDefault();
       post(false);
+    });
+
+    var modeManualBtn = document.getElementById("mode-manual");
+    var modeGeminiBtn = document.getElementById("mode-gemini");
+    var panelManual = document.getElementById("panel-manual");
+    var panelGemini = document.getElementById("panel-gemini");
+    var draftForm = document.getElementById("draft-form");
+    var draftSource = document.getElementById("draft-source");
+    var draftNudge = document.getElementById("draft-nudge");
+    var draftSubmit = document.getElementById("draft-submit");
+    var draftStatus = document.getElementById("draft-status");
+    var draftCard = document.getElementById("draft-card");
+    var draftHeadlineEl = document.getElementById("draft-headline");
+    var draftBlurbEl = document.getElementById("draft-blurb");
+    var draftUrlEl = document.getElementById("draft-url");
+    var copyToMainBtn = document.getElementById("copy-to-main");
+    var draftRetryBtn = document.getElementById("draft-retry");
+    var latestDraftCombined = "";
+
+    function setMode(mode) {
+      var isGemini = mode === "gemini";
+      modeManualBtn.classList.toggle("is-active", !isGemini);
+      modeManualBtn.setAttribute("aria-selected", !isGemini ? "true" : "false");
+      modeGeminiBtn.classList.toggle("is-active", isGemini);
+      modeGeminiBtn.setAttribute("aria-selected", isGemini ? "true" : "false");
+      panelManual.hidden = isGemini;
+      panelGemini.hidden = !isGemini;
+    }
+
+    function setDraftStatus(html, cls) {
+      draftStatus.className = "status" + (cls ? " " + cls : "");
+      draftStatus.innerHTML = html;
+    }
+
+    function runDraft() {
+      var src = draftSource.value.trim();
+      if (!src) return;
+      draftSubmit.disabled = true;
+      draftRetryBtn.disabled = true;
+      draftSubmit.textContent = "Drafting…";
+      setDraftStatus("Drafting in your Bulletin house style…", "");
+      fetch("/api/draft", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: src, nudge: draftNudge.value.trim() })
+      })
+        .then(function (res) {
+          return res.json().then(function (data) { return { status: res.status, data: data }; });
+        })
+        .then(function (result) {
+          var data = result.data || {};
+          if (result.status === 200 && data.ok) {
+            draftHeadlineEl.textContent = data.headline || "";
+            draftBlurbEl.textContent = data.blurb || "";
+            if (data.url) {
+              draftUrlEl.textContent = data.url;
+              draftUrlEl.hidden = false;
+            } else {
+              draftUrlEl.textContent = "";
+              draftUrlEl.hidden = true;
+            }
+            latestDraftCombined = data.combined || [data.headline, "", data.blurb].filter(Boolean).join("\n");
+            draftCard.hidden = false;
+            setDraftStatus("", "");
+            return;
+          }
+          setDraftStatus("✗ " + escapeHtml(data.error || "Draft failed."), "err");
+        })
+        .catch(function (err) {
+          setDraftStatus("✗ " + escapeHtml(err && err.message ? err.message : "Network error."), "err");
+        })
+        .then(function () {
+          draftSubmit.disabled = false;
+          draftRetryBtn.disabled = false;
+          draftSubmit.textContent = "Draft with Gemini";
+        });
+    }
+
+    modeManualBtn.addEventListener("click", function () { setMode("manual"); });
+    modeGeminiBtn.addEventListener("click", function () { setMode("gemini"); });
+    draftForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      runDraft();
+    });
+    draftRetryBtn.addEventListener("click", function () { runDraft(); });
+    copyToMainBtn.addEventListener("click", function () {
+      if (!latestDraftCombined) return;
+      textBox.value = latestDraftCombined;
+      setMode("manual");
+      textBox.focus();
+      setStatus("Draft copied — review and click Post to Bulletin when ready.", "ok");
     });
   </script>
 </body>
