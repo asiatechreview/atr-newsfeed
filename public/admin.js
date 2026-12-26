@@ -2165,8 +2165,8 @@ function renderList() {
       contextBtn.title = titles.length ? `Earlier: ${titles.join(" | ")}` : "Manage linked earlier stories";
     } else if (followUpCount > 0) {
       contextBtn.classList.add("is-followup");
-      contextBtn.textContent = `${followUpCount} follow-up${followUpCount === 1 ? "" : "s"}`;
-      contextBtn.title = "Has follow-up story; click to manage earlier links";
+      contextBtn.textContent = `${followUpCount} update${followUpCount === 1 ? "" : "s"}`;
+      contextBtn.title = "Has linked update; click to manage earlier links";
     } else {
       contextBtn.textContent = "+ Link";
       contextBtn.title = "Add earlier story context (up to 3)";
@@ -2682,7 +2682,7 @@ function renderFollowsCurrent() {
       ? new Date(target.published_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
       : "";
     const titlePart = target?.headline || `Story #${targetId}`;
-    label.textContent = datePart ? `↳ Earlier (${datePart}): ${titlePart}` : `↳ Earlier: ${titlePart}`;
+    label.textContent = datePart ? `↳ ${datePart}: ${titlePart}` : `↳ ${titlePart}`;
     row.append(label);
 
     const removeBtn = document.createElement("button");
