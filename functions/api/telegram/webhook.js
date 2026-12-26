@@ -401,9 +401,11 @@ export async function probableStoryMatches(env, headline, blurb) {
 // Existing items are never re-tagged; manual overrides are preserved.
 const AUTO_CATEGORY_TAGGING_ENABLED = true;
 
+const TELEGRAM_AI_TIMEOUT_MS = 10000;
+
 export async function inferCategory(env, headline, blurb) {
   if (!AUTO_CATEGORY_TAGGING_ENABLED) return "";
-  const result = await classifyStoryWithQwen(env, headline, blurb);
+  const result = await classifyStoryWithQwen(env, headline, blurb, { timeoutMs: TELEGRAM_AI_TIMEOUT_MS });
   return result.category || "";
 }
 
@@ -730,7 +732,7 @@ export async function generateHeadline(env, blurb) {
 export async function ingestItem(env, request, { blurb, url, label, headline, postedBy, country, postedVia }) {
   const origin = new URL(request.url).origin;
   const classified = AUTO_CATEGORY_TAGGING_ENABLED
-    ? await classifyStoryWithQwen(env, headline, blurb)
+    ? await classifyStoryWithQwen(env, headline, blurb, { timeoutMs: TELEGRAM_AI_TIMEOUT_MS })
     : { category: "", country: "" };
   const category = classified.category || undefined;
   const resolvedCountry = country || classified.country || undefined;

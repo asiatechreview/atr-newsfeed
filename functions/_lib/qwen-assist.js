@@ -38,13 +38,14 @@ function json(payload, status = 200) {
 }
 
 // Run one Gemini completion. Returns the trimmed text or null on any failure.
-export async function runGemini(env, systemPrompt, userContent, maxTokens = 512) {
+export async function runGemini(env, systemPrompt, userContent, maxTokens = 512, timeoutMs = AI_ASSIST_TIMEOUT_MS) {
   const apiKey = String(env?.GEMINI_API_KEY || "").trim();
   if (!apiKey) return null;
 
   const model = getGeminiModel(env);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), AI_ASSIST_TIMEOUT_MS);
+  const effectiveTimeout = Math.max(1000, Number(timeoutMs) || AI_ASSIST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), effectiveTimeout);
   try {
     const generationConfig = {
       temperature: 0.2,
@@ -89,8 +90,8 @@ export async function runGemini(env, systemPrompt, userContent, maxTokens = 512)
 }
 
 // Backwards-compatible alias used across existing endpoints.
-export async function runQwen(env, systemPrompt, userContent, maxTokens = 512) {
-  return runGemini(env, systemPrompt, userContent, maxTokens);
+export async function runQwen(env, systemPrompt, userContent, maxTokens = 512, timeoutMs = AI_ASSIST_TIMEOUT_MS) {
+  return runGemini(env, systemPrompt, userContent, maxTokens, timeoutMs);
 }
 
 // Pull a JSON array out of a model response that may contain prose around it.
@@ -205,7 +206,7 @@ export function normalizeQwenCountry(raw) {
 
 // Classify both category (event-first) and region/country in a single Qwen JSON call.
 // Always fails open ({ category: "", country: "" }) so ingest is never blocked.
-export async function classifyStoryWithQwen(env, headline, blurb) {
+export async function classifyStoryWithQwen(env, headline, blurb, { timeoutMs } = {}) {
   const catList = QWEN_CATEGORY_NAMES.join(", ");
   const countryList = QWEN_COUNTRY_NAMES.join(", ");
   const system = `You classify news items for ATR (Asia Tech Review), a daily Asia tech bulletin.
@@ -231,7 +232,7 @@ Pick the primary country or region where the story happens or where the main act
 Output ONLY the JSON object with no explanation.`;
 
   const user = `Headline: ${headline || "—"}\nBlurb: ${String(blurb || "").slice(0, 1200)}`;
-  const text = await runQwen(env, system, user, 60);
+  const text = await runGemini(env, system, user, 256, timeoutMs);
   const parsed = extractJsonObject(text);
   if (!parsed) return { category: "", country: "" };
 
